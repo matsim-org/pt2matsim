@@ -24,7 +24,7 @@ public final class MappedTransitRouteRepair {
                 int badEnd = TurnRestrictedPathFinder.firstForbiddenEnd(routingNetwork, path, route.getTransportMode());
                 if (badEnd < 0) break;
                 if (++repairs > 1000) throw new IllegalStateException("Cannot converge on legal route " + route.getId());
-                List<Integer> positions = stopPositions(route, path);
+                List<Integer> positions = ScheduleTools.stopLinkPositions(route, path);
                 int leg = -1;
                 for (int i = 0; i + 1 < positions.size(); i++)
                     if (positions.get(i) < badEnd && positions.get(i + 1) >= badEnd) { leg = i; break; }
@@ -68,17 +68,7 @@ public final class MappedTransitRouteRepair {
         ScheduleTools.assignScheduleModesToLinks(schedule, mappedNetwork);
         ScheduleTools.setFreeSpeedBasedOnSchedule(mappedNetwork, schedule, config.getScheduleFreespeedModes(),
                 config.getArtificialLinkFallbackSpeeds());
-    }
-
-    private static List<Integer> stopPositions(TransitRoute route, List<Id<Link>> path) {
-        List<Integer> positions = new ArrayList<>(); int cursor = 0;
-        for (var stop : route.getStops()) {
-            Id<Link> id = stop.getStopFacility().getLinkId();
-            while (cursor < path.size() && !path.get(cursor).equals(id)) cursor++;
-            if (cursor == path.size()) throw new IllegalArgumentException("Stop missing from route " + route.getId() + ": " + id);
-            positions.add(cursor);
-        }
-        return positions;
+        if (config.getRetimeOnDemandRoutes()) OnDemandRouteRetimer.retime(schedule, mappedNetwork);
     }
 
     private static Link connector(Network network, Link from, Link to, String mode) {

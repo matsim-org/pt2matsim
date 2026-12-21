@@ -55,6 +55,31 @@ eligible artificial connectors with no positive travel-time estimate across any 
 share a connector, the largest configured fallback applies. Real roads and stop loops are excluded from this
 fallback. A fallback cannot resolve a timetable that assigns zero time between distant stops.
 
+### Optional free-flow timetable for request stops
+
+To simulate every listed call, run `Gtfs2TransitSchedule` without `--ignore-on-demand-stops`. In
+the `PublicTransitMapping` module of the mapper configuration, enable
+
+```xml
+<param name="retimeOnDemandRoutes" value="true" />
+```
+
+The default is `false`. The Java equivalent is `config.setRetimeOnDemandRoutes(true)`. Regenerate
+the unmapped schedule once with this version of the converter. It tags routes that retain at least
+one request stop with `pt2matsim:hasOnDemandStops` and keeps regular trips separate when grouping
+identical stop sequences. Untagged services keep their published offsets, even on the same line.
+
+After mapping finalizes the path and link speeds, the mapper rebuilds **all** stop times of each
+tagged route. It keeps the initial departure, vehicle assignments and scheduled dwell times. It
+sums link length divided by free speed from the end of the previous stop link through the end of
+the next one and rounds up once per leg to whole seconds. Calls on a shared traversal add no driving
+time. The mapper marks the result with `pt2matsim:freeFlowRetimed`. Lane reconciliation with the same
+configuration repeats the calculation after any detours.
+
+This models a fixed service visiting every listed stop. It can lengthen trips substantially and
+change connections. It does not simulate bookings, guarantee transfers or reschedule vehicles.
+Check slow artificial connectors before using the result.
+
 ### Package Workflow
 
 [The wiki contains information on how to run the converters and mappers.](https://github.com/matsim-org/pt2matsim/wiki)

@@ -34,6 +34,7 @@ import org.matsim.pt.utils.TransitScheduleValidator;
 import org.matsim.pt2matsim.tools.CoordTools;
 import org.matsim.pt2matsim.tools.MiscUtils;
 import org.matsim.pt2matsim.tools.NetworkTools;
+import org.matsim.pt2matsim.tools.OnDemandRouteRetimer;
 import org.matsim.pt2matsim.tools.ScheduleTools;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.Vehicles;
@@ -321,7 +322,9 @@ public final class ScheduleCleaner {
 		log.info("Combining TransitRoutes with equal stop sequence and arrival/departure offsets...");
 		int combined = 0;
 		for(TransitLine transitLine : schedule.getTransitLines().values()) {
-			Map<List<String>, List<TransitRoute>> profiles = new HashMap<>();
+			// A regular departure must not inherit request-stop timing from an otherwise identical trip.
+			record Profile(List<String> sequence, boolean onDemand) {}
+			Map<Profile, List<TransitRoute>> profiles = new HashMap<>();
 			for(TransitRoute transitRoute : transitLine.getRoutes().values()) {
 				List<String> sequence = new LinkedList<>();
 				for(TransitRouteStop routeStop : transitRoute.getStops()) {
@@ -330,7 +333,8 @@ public final class ScheduleCleaner {
 							+ "-" + (int) routeStop.getDepartureOffset().seconds();
 					sequence.add(s);
 				}
-				MapUtils.getList(sequence, profiles).add(transitRoute);
+				Profile profile = new Profile(sequence, OnDemandRouteRetimer.hasOnDemandStops(transitRoute));
+				MapUtils.getList(profile, profiles).add(transitRoute);
 			}
 
 			for(List<TransitRoute> routeList : profiles.values()) {

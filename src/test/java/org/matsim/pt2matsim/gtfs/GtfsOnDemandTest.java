@@ -10,6 +10,7 @@ import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.utils.TransitScheduleValidator;
 import org.matsim.pt2matsim.run.Gtfs2TransitSchedule;
 import org.matsim.pt2matsim.tools.ScheduleTools;
+import org.matsim.pt2matsim.tools.OnDemandRouteRetimer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GtfsOnDemandTest {
@@ -50,8 +51,11 @@ class GtfsOnDemandTest {
     }
 
     @Test void filtersIndividualCallsAndPreservesAbsoluteTimes() {
-        assertEquals(5, convert(false).getStops().size());
+        var kept = convert(false);
+        assertEquals(5, kept.getStops().size());
+        assertTrue(OnDemandRouteRetimer.hasOnDemandStops(kept));
         var route = convert(true);
+        assertFalse(OnDemandRouteRetimer.hasOnDemandStops(route));
         assertEquals(List.of("b", "c"), route.getStops().stream().map(s -> s.getStopFacility().getId().toString()).toList());
         assertEquals(29400, route.getDepartures().values().iterator().next().getDepartureTime());
         assertEquals(120, route.getStops().get(0).getDepartureOffset().seconds());
@@ -78,6 +82,27 @@ class GtfsOnDemandTest {
         var schedule = converter.convert("all", "EPSG:2056");
         assertEquals(2, schedule.getTransitLines().size());
         assertEquals(4, schedule.getFacilities().size());
+    }
+
+    @Test void keepsIdenticalRegularAndFlexibleTripsSeparateAcrossXmlConversion() throws Exception {
+        Files.writeString(feed.resolve("trips.txt"), "route_id,service_id,trip_id\nL,D,T\nL,D,U\nL,D,V\n");
+        Files.writeString(feed.resolve("stop_times.txt"), """
+                trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type
+                T,08:00:00,08:00:00,a,1,0
+                T,08:10:00,08:10:00,b,2,0
+                U,09:00:00,09:00:00,a,1,2
+                U,09:10:00,09:10:00,b,2,0
+                V,10:00:00,10:00:00,a,1,2
+                V,10:10:00,10:10:00,b,2,0
+                """);
+        String file = feed.resolve("schedule.xml.gz").toString();
+        Gtfs2TransitSchedule.main(new String[]{feed.toString(), "all", "EPSG:2056", file});
+        var routes = ScheduleTools.readTransitSchedule(file).getTransitLines().values().iterator().next().getRoutes();
+        assertEquals(2, routes.size());
+        for (var route : routes.values()) {
+            var times = route.getDepartures().values().stream().map(d -> d.getDepartureTime()).sorted().toList();
+            assertEquals(OnDemandRouteRetimer.hasOnDemandStops(route) ? List.of(32400.0, 36000.0) : List.of(28800.0), times);
+        }
     }
 
     @Test void optionalFlagAlsoWorksWithoutVehicleOrInfoArguments() {

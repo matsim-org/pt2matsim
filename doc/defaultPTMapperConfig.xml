@@ -52,6 +52,8 @@
 		<param name="outputStreetNetworkFile" value="" />
 		<!-- If true, stop facilities that are not used by any transit route are removed from the schedule. Default: true -->
 		<param name="removeNotUsedStopFacilities" value="true" />
+		<!-- Rebuild stop offsets for GTFS routes with retained request stops from mapped link free-flow times. Keeps departures and dwell times. Default false. -->
+		<param name="retimeOnDemandRoutes" value="false" />
 		<!-- The travel cost of a link candidate can be increased according to its distance to the
 		stop facility x2. This tends to give more accurate results. If travelCostType is travelTime, freespeed on 
 		the link is applied to the beeline distance. -->

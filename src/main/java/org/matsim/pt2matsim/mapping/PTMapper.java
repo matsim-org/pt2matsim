@@ -32,6 +32,7 @@ import org.matsim.pt2matsim.mapping.pseudoRouter.PseudoSchedule;
 import org.matsim.pt2matsim.mapping.pseudoRouter.PseudoScheduleImpl;
 import org.matsim.pt2matsim.plausibility.StopFacilityHistogram;
 import org.matsim.pt2matsim.tools.NetworkTools;
+import org.matsim.pt2matsim.tools.OnDemandRouteRetimer;
 import org.matsim.pt2matsim.tools.PTMapperTools;
 import org.matsim.pt2matsim.tools.ScheduleTools;
 import org.matsim.pt2matsim.tools.debug.ScheduleCleaner;
@@ -124,7 +125,7 @@ public class PTMapper {
 				config.getNumOfThreads(), config.getMaxTravelCostFactor(),
 				config.getScheduleFreespeedModes(), config.getModesToKeepOnCleanUp(),
 				config.getRemoveNotUsedStopFacilities(), config.getChunkSize(),
-				config.getBoundedSearch(), config.getArtificialLinkFallbackSpeeds());
+				config.getBoundedSearch(), config.getArtificialLinkFallbackSpeeds(), config.getRetimeOnDemandRoutes());
 		if (geometry != null) geometry.write(config.getOutputNetworkGeometryFile());
 	}
 
@@ -156,12 +157,13 @@ public class PTMapper {
 			boolean removeNotUsedStopFacilities, int chunkSize, boolean boundedSearch)
 			throws InterruptedException, ExecutionException {
 		run(linkCandidates, scheduleRoutersFactory, numThreads, maxTravelCostFactor, scheduleFreespeedModes,
-				modesToKeepOnCleanup, removeNotUsedStopFacilities, chunkSize, boundedSearch, Map.of());
+				modesToKeepOnCleanup, removeNotUsedStopFacilities, chunkSize, boundedSearch, Map.of(), false);
 	}
 
 	private void run(LinkCandidateCreator linkCandidates, ScheduleRoutersFactory scheduleRoutersFactory, int numThreads,
 			double maxTravelCostFactor, Set<String> scheduleFreespeedModes, Set<String> modesToKeepOnCleanup,
-			boolean removeNotUsedStopFacilities, int chunkSize, boolean boundedSearch, Map<String, Double> fallbackSpeeds)
+			boolean removeNotUsedStopFacilities, int chunkSize, boolean boundedSearch, Map<String, Double> fallbackSpeeds,
+			boolean retimeOnDemandRoutes)
 			throws InterruptedException, ExecutionException {
 		if (schedule == null)
 			throw new RuntimeException("No schedule defined!");
@@ -297,6 +299,8 @@ public class PTMapper {
 		log.info("Clean schedule and network...");
 		long phase6Start = System.nanoTime();
 		cleanScheduleAndNetwork(scheduleFreespeedModes, modesToKeepOnCleanup, removeNotUsedStopFacilities, fallbackSpeeds);
+		// Read final link speeds, including resolved artificial connectors, without changing the network.
+		if (retimeOnDemandRoutes) OnDemandRouteRetimer.retime(schedule, network);
 		logPhase("CleanScheduleAndNetwork", System.nanoTime() - phase6Start);
 
 		/*

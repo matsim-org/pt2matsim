@@ -16,6 +16,7 @@ import org.matsim.pt.utils.TransitScheduleValidator;
 import org.matsim.pt2matsim.config.*;
 import org.matsim.pt2matsim.mapping.stopMatching.*;
 import org.matsim.pt2matsim.tools.ScheduleTools;
+import org.matsim.pt2matsim.tools.OnDemandRouteRetimer;
 
 class StopMatchingTest {
     @TempDir Path temporary;
@@ -74,6 +75,27 @@ class StopMatchingTest {
         assertEquals(middle.getLinkId(), other.getLinkId());
         assertEquals(1, Collections.frequency(ScheduleTools.getTransitRouteLinkIds(route), middle.getLinkId()));
         assertTrue(network.getLinks().values().stream().noneMatch(l -> l.getAllowedModes().contains("artificial")));
+        assertTrue(TransitScheduleValidator.validateAll(schedule, network).isValid());
+    }
+
+    @Test void retimesAfterStopMatchingOnlyWhenEnabled() throws Exception {
+        link("road", "a", 0, 0, "b", 400, 0, "bus", "car");
+        route(new double[][] {{50, 0}, {150, 0}, {350, 0}});
+        var line = schedule.getTransitLines().values().iterator().next();
+        var original = line.getRoutes().values().iterator().next();
+        OnDemandRouteRetimer.markOnDemand(original);
+        var config = config("road,\"LINESTRING (0 0, 400 0)\"");
+        assertFalse(config.getRetimeOnDemandRoutes());
+        config.setRetimeOnDemandRoutes(true);
+        var file = temporary.resolve("retime.xml").toString();
+        config.writeToFile(file);
+        var loaded = PublicTransitMappingConfigGroup.loadConfig(file);
+        assertTrue(loaded.getRetimeOnDemandRoutes());
+        new PTMapper(schedule, network).run(loaded);
+        var mapped = schedule.getTransitLines().get(line.getId()).getRoutes().get(original.getId());
+        assertEquals(20, mapped.getStops().get(1).getArrivalOffset().seconds());
+        assertEquals(30, mapped.getStops().get(1).getDepartureOffset().seconds());
+        assertEquals(50, mapped.getStops().getLast().getArrivalOffset().seconds());
         assertTrue(TransitScheduleValidator.validateAll(schedule, network).isValid());
     }
 

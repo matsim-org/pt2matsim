@@ -598,6 +598,9 @@ public final class ScheduleTools {
 				List<TransitRouteStop> stops = route.getStops();
 				List<Id<Link>> ids = getTransitRouteLinkIds(route);
 				if (ids.isEmpty() || stops.size() < 2) continue;
+				// Lane reconciliation can run this pass again. Never infer speeds from
+				// offsets that were themselves generated from network speeds.
+				if (OnDemandRouteRetimer.wasRetimed(route)) continue;
 
 				// A vehicle starts at the end of its first link. As before, apply the first
 				// estimate to that link too, but exclude its length from the travel distance.
@@ -660,11 +663,34 @@ public final class ScheduleTools {
 		if (invalidTimes > 0) log.warn("{} segments with missing or non-positive travel time, applied fallback to {} artificial links", invalidTimes, applied);
 	}
 
+	/** Map calls to traversals in route order. Different facilities may share a traversal. */
+	public static List<Integer> stopLinkPositions(TransitRoute route, List<Id<Link>> path) {
+		List<Integer> positions = new ArrayList<>(route.getStops().size());
+		int cursor = 0;
+		TransitRouteStop previous = null;
+		for (TransitRouteStop stop : route.getStops()) {
+			Id<Link> id = stop.getStopFacility().getLinkId();
+			if (previous != null && sameFacility(previous, stop)) cursor++;
+			// A circular service can end at another facility on its starting link.
+			if (positions.size() == route.getStops().size() - 1 && path.size() > 2 && path.getLast().equals(id)) {
+				cursor = Math.max(cursor, path.size() - 1);
+			}
+			while (cursor < path.size() && !path.get(cursor).equals(id)) cursor++;
+			if (cursor == path.size()) {
+				throw new IllegalArgumentException("Stop " + stop.getStopFacility().getId()
+						+ " missing or out of order on route " + route.getId() + " at link " + id);
+			}
+			positions.add(cursor);
+			previous = stop;
+		}
+		return positions;
+	}
+
 	private static boolean sameFacility(TransitRouteStop a, TransitRouteStop b) {
 		return a.getStopFacility().getId().equals(b.getStopFacility().getId());
 	}
 
-	private static boolean isArtificialConnector(Link link) {
+	static boolean isArtificialConnector(Link link) {
 		return link.getAllowedModes().contains(PublicTransitMappingStrings.ARTIFICIAL_LINK_MODE)
 				&& !link.getAllowedModes().contains(PublicTransitMappingStrings.STOP_FACILITY_LOOP_LINK)
 				&& !link.getFromNode().equals(link.getToNode());

@@ -25,6 +25,7 @@ import org.matsim.core.utils.misc.Time;
 import org.matsim.pt.transitSchedule.api.*;
 import org.matsim.pt2matsim.gtfs.lib.*;
 import org.matsim.pt2matsim.tools.GtfsTools;
+import org.matsim.pt2matsim.tools.OnDemandRouteRetimer;
 import org.matsim.pt2matsim.tools.ScheduleTools;
 import org.matsim.pt2matsim.tools.VehicleTypeDefaults;
 import org.matsim.pt2matsim.tools.debug.ScheduleCleaner;
@@ -275,7 +276,8 @@ public class GtfsConverter {
 
 		var original = trip.getStopTimes();
 		List<StopTime> filtered = null;
-		if(ignoreOnDemandStops && original.stream().anyMatch(StopTime::isOnDemand)) {
+		boolean hasRequestCalls = original.stream().anyMatch(StopTime::isOnDemand);
+		if(ignoreOnDemandStops && hasRequestCalls) {
 			filtered = original.stream().filter(call -> !call.isOnDemand()).toList();
 			ignoredCalls += original.size() - filtered.size();
 			if(filtered.size() < 2) {
@@ -325,6 +327,9 @@ public class GtfsConverter {
 			transitRoute.addDeparture(newDeparture);
 		}
 		if(shapeId != null) ScheduleTools.setShapeId(transitRoute, trip.getShape().getId());
+		if(hasRequestCalls && !ignoreOnDemandStops) {
+			OnDemandRouteRetimer.markOnDemand(transitRoute);
+		}
 		return transitRoute;
 	}
 

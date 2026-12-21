@@ -83,6 +83,7 @@ public class PublicTransitMappingConfigGroup extends ReflectiveConfigGroup {
 	private static final String THREAD_CHUNK_SIZE = "threadChunkSize";
 
 	private static final String BOUNDED_SEARCH = "boundedSearch";
+	private static final String RETIME_ON_DEMAND_ROUTES = "retimeOnDemandRoutes";
 
 	// default values
 	private Map<String, Set<String>> transportModeAssignment = new HashMap<>();
@@ -114,6 +115,7 @@ public class PublicTransitMappingConfigGroup extends ReflectiveConfigGroup {
 	 * argument via the {@link org.matsim.core.router.util.LeastCostPathCalculator} default).
 	 */
 	private boolean boundedSearch = true;
+	private boolean retimeOnDemandRoutes = false;
 
 	private String inputNetworkFile = null;
 	private String inputScheduleFile = null;
@@ -233,6 +235,7 @@ public class PublicTransitMappingConfigGroup extends ReflectiveConfigGroup {
 				+ "to be defined within the parameter sets. For those that no information is provided the general values will be used. Options: [false, true]. Default: false.");
 		map.put(THREAD_CHUNK_SIZE, "The size of the chunk that is sent to the pt mapper thread at the time to build"
 				+ "facilities and links. Default: 100.");
+		map.put(RETIME_ON_DEMAND_ROUTES, "Rebuild stop offsets for GTFS routes with retained request stops from mapped link free-flow times. Keeps departures and dwell times. Default false.");
 		map.put(BOUNDED_SEARCH,
 				"If true (default), each Dijkstra/ALT call between two link candidates is bounded by\n" +
 				"\t\t[" + MAX_TRAVEL_COST_FACTOR + "] * [minTravelCost]. Pairs whose shortest path exceeds\n" +
@@ -350,6 +353,16 @@ public class PublicTransitMappingConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(REMOVE_NOT_USED_STOP_FACILITIES)
 	public void setRemoveNotUsedStopFacilities(boolean v) {
 		this.removeNotUsedStopFacilities = v;
+	}
+
+	@StringGetter(RETIME_ON_DEMAND_ROUTES)
+	public boolean getRetimeOnDemandRoutes() {
+		return retimeOnDemandRoutes;
+	}
+
+	@StringSetter(RETIME_ON_DEMAND_ROUTES)
+	public void setRetimeOnDemandRoutes(boolean value) {
+		retimeOnDemandRoutes = value;
 	}
 
 	/**
