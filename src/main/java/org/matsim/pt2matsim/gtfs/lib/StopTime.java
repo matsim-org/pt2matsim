@@ -23,6 +23,11 @@ package org.matsim.pt2matsim.gtfs.lib;
  */
 public interface StopTime extends Comparable<StopTime> {
 
+	/** True when boarding or alighting at this call requires a request or booking. */
+	default boolean isOnDemand() {
+		return false;
+	}
+
 	Stop getStop();
 
 	Trip getTrip();

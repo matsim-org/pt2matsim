@@ -610,10 +610,16 @@ public class GtfsFeedImpl implements GtfsFeed {
 			String[] header = reader.readNext();
 			Map<String, Integer> col = getIndices(header, GtfsDefinitions.Files.STOP_TIMES.columns, GtfsDefinitions.Files.STOP_TIMES.optionalColumns);
 
+			Integer pickup = col.get(GtfsDefinitions.PICKUP_TYPE);
+			Integer dropOff = col.get(GtfsDefinitions.DROP_OFF_TYPE);
+			Integer pickupRule = col.get(GtfsDefinitions.PICKUP_BOOKING_RULE_ID);
+			Integer dropOffRule = col.get(GtfsDefinitions.DROP_OFF_BOOKING_RULE_ID);
 			String[] line = reader.readNext();
 			while(line != null) {
 				l++;
 				String tripId = line[col.get(GtfsDefinitions.TRIP_ID)];
+				boolean onDemand = requestType(line, pickup) || requestType(line, dropOff)
+						|| !optionalField(line, pickupRule).isEmpty() || !optionalField(line, dropOffRule).isEmpty();
 				Trip trip = trips.get(tripId);
 				Stop stop = stops.get(line[col.get(GtfsDefinitions.STOP_ID)]);
 
@@ -632,9 +638,7 @@ public class GtfsFeedImpl implements GtfsFeed {
 						StopTime newStopTime = new StopTimeImpl(sequencePosition,
 								arrivalTime,
 								departureTime,
-								stop,
-								trip
-						);
+								stop, trip, onDemand);
 						((TripImpl) trip).addStopTime(newStopTime);
 
 						// add trip to stop
@@ -651,8 +655,7 @@ public class GtfsFeedImpl implements GtfsFeed {
 						StopTime newStopTime = new StopTimeImpl(currentStopSequencePosition,
 								previousStopTime.getArrivalTime(),
 								previousStopTime.getDepartureTime(),
-								stop,
-								trip);
+								stop, trip, onDemand);
 
 						((TripImpl) trip).addStopTime(newStopTime);
 
@@ -676,6 +679,18 @@ public class GtfsFeedImpl implements GtfsFeed {
 			throw new RuntimeException(e);
 		}
 		log.info("...     stop_times.txt loaded");
+	}
+
+	private static String optionalField(String[] row, Integer index) {
+		return index == null || index >= row.length ? "" : row[index].trim();
+	}
+
+	private static boolean requestType(String[] row, Integer index) {
+		// Merged feeds often serialize GTFS integers as decimal values.
+		return switch (optionalField(row, index)) {
+			case "2", "3", "2.0", "3.0" -> true;
+			default -> false;
+		};
 	}
 
 	/**

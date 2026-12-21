@@ -33,8 +33,14 @@ public class StopTimeImpl implements StopTime {
 
 	private final Stop stop;
 	private final Trip trip;
+	private final boolean onDemand;
 
 	public StopTimeImpl(Integer sequencePosition, int arrivalTime, int departureTime, Stop stop, Trip trip) {
+		this(sequencePosition, arrivalTime, departureTime, stop, trip, false);
+	}
+
+	public StopTimeImpl(Integer sequencePosition, int arrivalTime, int departureTime, Stop stop, Trip trip, boolean onDemand) {
+		this.onDemand = onDemand;
 		this.sequencePosition = sequencePosition;
 		this.arrivalTime = arrivalTime;
 		this.departureTime = departureTime;
@@ -42,6 +48,11 @@ public class StopTimeImpl implements StopTime {
 		this.trip = trip;
 	}
 
+
+	@Override
+	public boolean isOnDemand() {
+		return onDemand;
+	}
 
 	@Override
 	public Stop getStop() {

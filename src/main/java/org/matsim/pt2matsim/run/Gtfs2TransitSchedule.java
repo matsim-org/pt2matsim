@@ -82,18 +82,16 @@ public final class Gtfs2TransitSchedule {
 	 *     				<li>"schedule" -> will be written as attributable in the schedule</li>
 	 *     				<li>output file path (.csv) -> will be written as specified csv file</li>
 	 *     				</ul>
-	 * Calls {@link #run}.
+	 * Optionally append --ignore-on-demand-stops to exclude calls requiring a request or booking.
 	 */
 	public static void main(final String[] args) {
-		if(args.length == 6) {
-			run(args[0], args[1], args[2], args[3], args[4], args[5], false);
-		} else if(args.length == 5) {
-			run(args[0], args[1], args[2], args[3], args[4], null, false);
-		} else if(args.length == 4) {
-			run(args[0], args[1], args[2], args[3], null, null, false);
-		} else {
+		boolean ignore = args.length > 0 && "--ignore-on-demand-stops".equals(args[args.length - 1]);
+		int count = args.length - (ignore ? 1 : 0);
+		if(count < 4 || count > 6) {
 			throw new IllegalArgumentException("Wrong number of input arguments.");
 		}
+		String lineInfo = count > 5 && !args[5].isBlank() ? args[5] : null;
+		run(args[0], args[1], args[2], args[3], count > 4 ? args[4] : null, lineInfo, false, ignore);
 	}
 
 	/**
@@ -121,6 +119,11 @@ public final class Gtfs2TransitSchedule {
 	 *     				             	</ul>
 	 */
 	public static void run(String gtfsFolder, String sampleDayParam, String outputCoordinateSystem, String scheduleFile, String vehicleFile, String additionalLineInfoFile, boolean writeCrs) {
+		run(gtfsFolder, sampleDayParam, outputCoordinateSystem, scheduleFile, vehicleFile, additionalLineInfoFile, writeCrs, false);
+	}
+
+	public static void run(String gtfsFolder, String sampleDayParam, String outputCoordinateSystem, String scheduleFile,
+			String vehicleFile, String additionalLineInfoFile, boolean writeCrs, boolean ignoreOnDemandStops) {
 		Configurator.setLevel(LogManager.getLogger(MGC.class).getName(), Level.ERROR);
 
 		// check sample day parameter
@@ -134,6 +137,7 @@ public final class Gtfs2TransitSchedule {
 
 		// convert to transit schedule
 		GtfsConverter converter = new GtfsConverter(gtfsFeed);
+		converter.setIgnoreOnDemandStops(ignoreOnDemandStops);
 		converter.convert(param, outputCoordinateSystem);
 
 		if (additionalLineInfoFile != null && additionalLineInfoFile.equals(INFO_OUTPUT_OPTION_SCHEDULE)) {

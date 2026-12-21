@@ -64,6 +64,14 @@ public class GtfsConverter {
 	protected int stopPairsWithoutOffset;
 
 	private boolean useStandingRoom = false;
+	private boolean ignoreOnDemandStops;
+	private int ignoredCalls;
+	private int ignoredTrips;
+
+	/** Exclude request calls per trip, keeping regular service at the same facility. */
+	public void setIgnoreOnDemandStops(boolean ignoreOnDemandStops) {
+		this.ignoreOnDemandStops = ignoreOnDemandStops;
+	}
 
 	public GtfsConverter(GtfsFeed gtfsFeed) {
 		this.feed = gtfsFeed;
@@ -203,7 +211,10 @@ public class GtfsConverter {
 		// info
 		log.info("    Creating TransitLines from routes and TransitRoutes from trips...");
 
+		ignoredCalls = 0;
+		ignoredTrips = 0;
 		for(Route gtfsRoute : this.feed.getRoutes().values()) {
+			int previousIgnoredTrips = ignoredTrips;
 			// create a MATSim TransitLine for each Route
 			TransitLine newTransitLine = createTransitLine(gtfsRoute);
 			if(newTransitLine != null) {
@@ -219,9 +230,18 @@ public class GtfsConverter {
 						}
 					}
 				}
+				if(ignoredTrips > previousIgnoredTrips && newTransitLine.getRoutes().isEmpty()) {
+					log.warn("No service remains on line {} ({}) after excluding on-demand stops",
+							newTransitLine.getId(), newTransitLine.getName());
+					schedule.removeTransitLine(newTransitLine);
+					additionalLineInfo.remove(newTransitLine.getId());
+				}
 			}
 		}
 
+		if(ignoreOnDemandStops) {
+			log.info("Excluded {} on-demand calls and {} trips left with fewer than two stops", ignoredCalls, ignoredTrips);
+		}
 		if(noStopTimeTrips > 0) {
 			log.warn(noStopTimeTrips + " trips without stop times were not converted");
 		}
@@ -253,14 +273,30 @@ public class GtfsConverter {
 			return null;
 		}
 
-		// Get the stop sequence (with arrivalOffset and departureOffset) of the trip.
+		var original = trip.getStopTimes();
+		List<StopTime> filtered = null;
+		if(ignoreOnDemandStops && original.stream().anyMatch(StopTime::isOnDemand)) {
+			filtered = original.stream().filter(call -> !call.isOnDemand()).toList();
+			ignoredCalls += original.size() - filtered.size();
+			if(filtered.size() < 2) {
+				ignoredTrips++;
+				return null;
+			}
+		}
+		StopTime first = filtered == null ? original.first() : filtered.get(0);
+		StopTime last = filtered == null ? original.last() : filtered.get(filtered.size() - 1);
+		// Preserve the absolute arrival and dwell at a newly exposed first stop.
+		int originalStart = original.first().getDepartureTime();
+		int routeStartTime = first == original.first() ? originalStart : first.getArrivalTime();
 		List<TransitRouteStop> transitRouteStops = new ArrayList<>();
 
 		// create transit route stops
 		boolean hasStopPairsWithoutOffset = false;
 		int prevStopDepartureTime = -1;
-		for(StopTime stopTime : trip.getStopTimes()) {
-			TransitRouteStop newTransitRouteStop = createTransitRouteStop(stopTime, trip, stopFacilities);
+		for(StopTime stopTime : filtered == null ? original : filtered) {
+			TransitRouteStop newTransitRouteStop = filtered == null
+					? createTransitRouteStop(stopTime, trip, stopFacilities)
+					: createTransitRouteStop(stopTime, first, last, routeStartTime, stopFacilities);
 			transitRouteStops.add(newTransitRouteStop);
 
 			if(stopTime.getDepartureTime() == prevStopDepartureTime) {
@@ -277,14 +313,13 @@ public class GtfsConverter {
 
 			for(Frequency frequency : trip.getFrequencies()) {
 				for(int t = frequency.getStartTime(); t < frequency.getEndTime(); t += frequency.getHeadWaySecs()) {
-					Departure newDeparture = this.scheduleFactory.createDeparture(createDepartureId(transitRoute, t), t);
+					int shifted = t + routeStartTime - originalStart;
+					Departure newDeparture = this.scheduleFactory.createDeparture(createDepartureId(transitRoute, shifted), shifted);
 					transitRoute.addDeparture(newDeparture);
 				}
 			}
 		} else {
 			// Calculate departures from stopTimes
-			int routeStartTime = trip.getStopTimes().first().getDepartureTime();
-
 			transitRoute = this.scheduleFactory.createTransitRoute(createTransitRouteId(trip), null, transitRouteStops, trip.getRoute().getRouteType().name);
 			Departure newDeparture = this.scheduleFactory.createDeparture(createDepartureId(transitRoute, routeStartTime), routeStartTime);
 			transitRoute.addDeparture(newDeparture);
@@ -294,24 +329,15 @@ public class GtfsConverter {
 	}
 
 	protected TransitRouteStop createTransitRouteStop(StopTime stopTime, Trip trip, Map<Id<TransitStopFacility>, TransitStopFacility> stopFacilities) {
-		double arrivalOffset = 0, departureOffset = 0;
+		var calls = trip.getStopTimes();
+		return createTransitRouteStop(stopTime, calls.first(), calls.last(), calls.first().getDepartureTime(), stopFacilities);
+	}
 
-		// Departures are anchored to the first stop's departure time, including
-		// frequency-based trips. Use the same origin for every route-stop offset.
-		int routeStartTime = trip.getStopTimes().first().getDepartureTime();
-		int firstSequencePos = trip.getStopTimes().first().getSequencePosition();
-		int lastSequencePos = trip.getStopTimes().last().getSequencePosition();
-
-		// add arrivalOffset time if current stopTime is not on the first stop of the route
-		if(!stopTime.getSequencePosition().equals(firstSequencePos)) {
-			arrivalOffset = stopTime.getArrivalTime() - routeStartTime;
-		}
-
-		// Preserve GTFS dwell time at stops where the vehicle departs. Keep the
-		// terminal departure offset at zero for downstream simulation compatibility.
-		if (!stopTime.getSequencePosition().equals(lastSequencePos)) {
-			departureOffset = stopTime.getDepartureTime() - routeStartTime;
-		}
+	private TransitRouteStop createTransitRouteStop(StopTime stopTime, StopTime first, StopTime last, int start,
+			Map<Id<TransitStopFacility>, TransitStopFacility> stopFacilities) {
+		double arrivalOffset = stopTime == first ? 0 : stopTime.getArrivalTime() - start;
+		// MATSim uses a placeholder departure offset at the terminal.
+		double departureOffset = stopTime == last ? 0 : stopTime.getDepartureTime() - start;
 
 		TransitStopFacility stopFacility = stopFacilities.get(createStopFacilityId(stopTime.getStop()));
 

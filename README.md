@@ -30,6 +30,23 @@ that the path must contain a so called link candidate for every stop. The result
 
 Tools to validate and rudimentarily edit the mapped schedule are also part of the package.
 
+### Request stops
+
+GTFS conversion keeps all calls by default. Append `--ignore-on-demand-stops` after the positional arguments to
+`Gtfs2TransitSchedule`, or call `GtfsConverter.setIgnoreOnDemandStops(true)` before conversion.
+
+```sh
+java -cp "$JAR" org.matsim.pt2matsim.run.Gtfs2TransitSchedule \
+  gtfs/ dayWithMostServices EPSG:2056 schedule.xml.gz vehicles.xml.gz --ignore-on-demand-stops
+```
+
+The option removes a call from its trip when either `pickup_type` or `drop_off_type` is 2 (contact the agency)
+or 3 (coordinate with the driver), or the call has a pickup or drop-off booking rule ID. A value of 1 alone
+means pickup or drop-off is unavailable. Missing fields leave a call unchanged. The filter applies to the entire
+call, including calls with a request in just one direction of passenger exchange. Other trips can still serve the
+same stop. Trips left with fewer than two calls are skipped. The converter logs counts and warns when a line
+loses all service. It preserves the timing of retained stops, including frequency-based trips.
+
 ### Package Workflow
 
 [The wiki contains information on how to run the converters and mappers.](https://github.com/matsim-org/pt2matsim/wiki)

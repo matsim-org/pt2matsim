@@ -95,6 +95,8 @@ public final class GtfsDefinitions {
 
 	public static final String PICKUP_TYPE = "pickup_type";
 	public static final String DROP_OFF_TYPE = "drop_off_type";
+	public static final String PICKUP_BOOKING_RULE_ID = "pickup_booking_rule_id";
+	public static final String DROP_OFF_BOOKING_RULE_ID = "drop_off_booking_rule_id";
 	public static final String TIMEPOINT = "timepoint";
 
 	public static final String FROM_STOP_ID = "from_stop_id";
@@ -143,7 +145,7 @@ public final class GtfsDefinitions {
 		STOP_TIMES("StopTime",
 				"stop_times.txt",
 				new String[]{TRIP_ID, STOP_SEQUENCE, ARRIVAL_TIME, DEPARTURE_TIME, STOP_ID},
-				new String[]{PICKUP_TYPE, DROP_OFF_TYPE, TIMEPOINT}),
+				new String[]{PICKUP_TYPE, DROP_OFF_TYPE, TIMEPOINT, PICKUP_BOOKING_RULE_ID, DROP_OFF_BOOKING_RULE_ID}),
 
 		FREQUENCIES("Frequency",
 				"frequencies.txt",
