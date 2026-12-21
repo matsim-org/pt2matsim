@@ -119,7 +119,9 @@ public class PseudoGraphImpl implements PseudoGraph {
 			PseudoRouteStop stopA = leastCostPath.get(i);
 			PseudoRouteStop stopB = leastCostPath.get(i + 1);
 
-			for(Link l : stopPairLinks.get(getKey(stopA, stopB))) {
+			List<Link> between = stopPairLinks.get(getKey(stopA, stopB));
+			if (between.isEmpty() && stopA.getLinkId().equals(stopB.getLinkId())) continue;
+			for(Link l : between) {
 				networkLinkIds.add(l.getId());
 				if (l instanceof ArtificialLink al) {
 					artificialNetworkLinks.add(al);

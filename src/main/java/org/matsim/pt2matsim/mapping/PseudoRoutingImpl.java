@@ -23,6 +23,7 @@ import org.matsim.pt2matsim.mapping.linkCandidateCreation.LinkCandidateCreator;
 import org.matsim.pt2matsim.mapping.networkRouter.ScheduleRouters;
 import org.matsim.pt2matsim.mapping.networkRouter.ScheduleRoutersFactory;
 import org.matsim.pt2matsim.mapping.pseudoRouter.*;
+import org.matsim.pt2matsim.tools.PTMapperTools;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -213,6 +214,21 @@ public class PseudoRoutingImpl implements PseudoRouting {
 					transitRoute);
 			Set<LinkCandidate> linkCandidatesNext = linkCandidates.getLinkCandidates(routeStops.get(i + 1), transitLine,
 					transitRoute);
+
+			// For a single visit connect only identical candidates. Searching from the end
+			// to the start of that same link would manufacture a round trip.
+			if (PTMapperTools.sameVisit(transitRoute, routeStops.get(i), routeStops.get(i + 1))) {
+				boolean shared = false;
+				for (LinkCandidate a : linkCandidatesCurrent) {
+					for (LinkCandidate b : linkCandidatesNext) {
+						if (!a.isLoopLink() && a.getLink().getId().equals(b.getLink().getId())) {
+							pseudoGraph.addEdge(i, routeStops.get(i), a, routeStops.get(i + 1), b, 0, List.of());
+							shared = true;
+						}
+					}
+				}
+				if (shared) continue;
+			}
 
 			double minTravelCost = scheduleRouters.getMinimalTravelCost(routeStops.get(i), routeStops.get(i + 1),
 					transitLine, transitRoute);

@@ -30,7 +30,7 @@ that the path must contain a so called link candidate for every stop. The result
 
 Tools to validate and rudimentarily edit the mapped schedule are also part of the package.
 
-### Request stops
+### Request stops and artificial links
 
 GTFS conversion keeps all calls by default. Append `--ignore-on-demand-stops` after the positional arguments to
 `Gtfs2TransitSchedule`, or call `GtfsConverter.setIgnoreOnDemandStops(true)` before conversion.
@@ -46,6 +46,14 @@ means pickup or drop-off is unavailable. Missing fields leave a call unchanged. 
 call, including calls with a request in just one direction of passenger exchange. Other trips can still serve the
 same stop. Trips left with fewer than two calls are skipped. The converter logs counts and warns when a line
 loses all service. It preserves the timing of retained stops, including frequency-based trips.
+
+The mapper can keep consecutive, simultaneous facilities at identical coordinates on one traversal of a shared
+road link. It uses the last call's departure to compute the time available for the following segment.
+In a `transportModeAssignment` parameter set, `artificialLinkFallbackSpeed` is an optional speed in m/s
+(zero by default). For example, `8.33` represents approximately 30 km/h. The mapper only raises speeds of
+eligible artificial connectors with no positive travel-time estimate across any route. When several modes
+share a connector, the largest configured fallback applies. Real roads and stop loops are excluded from this
+fallback. A fallback cannot resolve a timetable that assigns zero time between distant stops.
 
 ### Package Workflow
 

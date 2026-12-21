@@ -59,6 +59,18 @@ public final class PTMapperTools {
 		return path.links.stream().map(Link::getId).collect(Collectors.toList());
 	}
 
+	/** Two facilities can describe one vehicle visit. Keep both calls, but traverse the link once. */
+	public static boolean sameVisit(TransitRoute route, TransitRouteStop a, TransitRouteStop b) {
+		TransitStopFacility first = a.getStopFacility();
+		TransitStopFacility second = b.getStopFacility();
+		return !first.getId().equals(second.getId())
+				&& first.getCoord().equals(second.getCoord())
+				&& a.getDepartureOffset().isDefined()
+				&& a.getDepartureOffset().equals(b.getArrivalOffset())
+				// A route with no movement needs separate handling by the schedule producer.
+				&& route.getStops().stream().anyMatch(s -> !first.getCoord().equals(s.getStopFacility().getCoord()));
+	}
+
 	/**
 	 * Assigns links that are present in both sets to the set belonging to the closer coordinate.
 	 *

@@ -66,7 +66,8 @@ public final class MappedTransitRouteRepair {
             }
         }
         ScheduleTools.assignScheduleModesToLinks(schedule, mappedNetwork);
-        ScheduleTools.setFreeSpeedBasedOnSchedule(mappedNetwork, schedule, config.getScheduleFreespeedModes());
+        ScheduleTools.setFreeSpeedBasedOnSchedule(mappedNetwork, schedule, config.getScheduleFreespeedModes(),
+                config.getArtificialLinkFallbackSpeeds());
     }
 
     private static List<Integer> stopPositions(TransitRoute route, List<Id<Link>> path) {

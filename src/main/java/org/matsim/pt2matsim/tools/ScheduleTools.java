@@ -581,75 +581,93 @@ public final class ScheduleTools {
 	 * artificial and possibly rail links.
 	 */
 	public static void setFreeSpeedBasedOnSchedule(Network network, TransitSchedule schedule, Set<String> networkModes) {
-		Map<Id<Link>, Double> necessaryMinSpeeds = new HashMap<>();
-		long nonPositiveTravelTimes = 0;
+		setFreeSpeedBasedOnSchedule(network, schedule, networkModes, Map.of());
+	}
 
-		for(TransitLine transitLine : schedule.getTransitLines().values()) {
-			for(TransitRoute transitRoute : transitLine.getRoutes().values()) {
-				List<Id<Link>> linkIds = getTransitRouteLinkIds(transitRoute);
-				
-				if (linkIds.size() > 0) {
-					Iterator<TransitRouteStop> stopsIterator = transitRoute.getStops().iterator();
-					List<Link> links = NetworkTools.getLinksFromIds(network, linkIds);
-	
-					List<Id<Link>> linkIdsUpToCurrentStop = new ArrayList<>();
-	
-					/*
-					Since transit stops are handled at the end of a link, changing the route's first link's
-					freespeed (i.e. the first stop link) has no effect. The freespeed of the first link
-					is adjusted according to the necessary travel time to the second stop.
-					 */
-					double lengthUpToCurrentStop = -links.get(0).getLength();
-					stopsIterator.next();
-					TransitRouteStop stop = stopsIterator.next();
-					double departTime = 0;
-	
-					for(Link link : links) {
-						linkIdsUpToCurrentStop.add(link.getId());
-						lengthUpToCurrentStop += link.getLength();
-	
-						if(stop.getStopFacility().getLinkId().equals(link.getId())) {
-							double ttSchedule = stop.getArrivalOffset().seconds() - departTime;
-							// Minute-resolution timetables can give zero travel time between
-							// different stops. They cannot justify an infinite link free speed.
-							double theoreticalMinSpeed = 0;
-							if (Double.isFinite(ttSchedule) && ttSchedule > 0) {
-								theoreticalMinSpeed = (lengthUpToCurrentStop / ttSchedule) * 1.02;
-							} else {
-								nonPositiveTravelTimes++;
-							}
-	
-							for(Id<Link> linkId : linkIdsUpToCurrentStop) {
-								double setMinSpeed = MapUtils.getDouble(linkId, necessaryMinSpeeds, 0);
-								if(theoreticalMinSpeed > setMinSpeed) {
-									necessaryMinSpeeds.put(linkId, theoreticalMinSpeed);
-								}
-							}
-	
-							// reset
-							lengthUpToCurrentStop = 0;
-							linkIdsUpToCurrentStop = new ArrayList<>();
-							departTime = stop.getDepartureOffset().seconds();
-							if(stopsIterator.hasNext()) {
-								stop = stopsIterator.next();
+	/**
+	 * Use the largest schedule-derived estimate across all routes sharing a link. Only when
+	 * none exists may a mode-specific fallback (m/s) raise an artificial connector's speed.
+	 */
+	public static void setFreeSpeedBasedOnSchedule(Network network, TransitSchedule schedule, Set<String> networkModes,
+			Map<String, Double> fallbackSpeeds) {
+		Map<Id<Link>, Double> estimates = new HashMap<>();
+		Map<Id<Link>, Double> fallbacks = new HashMap<>();
+		int invalidTimes = 0;
+		for (TransitLine line : schedule.getTransitLines().values()) {
+			for (TransitRoute route : line.getRoutes().values()) {
+				List<TransitRouteStop> stops = route.getStops();
+				List<Id<Link>> ids = getTransitRouteLinkIds(route);
+				if (ids.isEmpty() || stops.size() < 2) continue;
+
+				// A vehicle starts at the end of its first link. As before, apply the first
+				// estimate to that link too, but exclude its length from the travel distance.
+				List<Link> links = NetworkTools.getLinksFromIds(network, ids);
+				double distance = -links.get(0).getLength();
+				double fallback = fallbackSpeeds.getOrDefault(route.getTransportMode(), 0.0);
+				int from = 0;
+				int next = 1;
+				for (int i = 0; i < links.size() && next < stops.size(); i++) {
+					Link link = links.get(i);
+					distance += link.getLength();
+					if (!link.getId().equals(stops.get(next).getStopFacility().getLinkId())) continue;
+					TransitRouteStop previous = stops.get(next - 1);
+					TransitRouteStop current = stops.get(next);
+					if (i == 0 && sameFacility(previous, current)) continue;
+
+					double departure = previous.getDepartureOffset().orElse(next == 1 ? 0 : Double.NaN);
+					double seconds = current.getArrivalOffset().orElse(Double.NaN) - departure;
+					if (distance > 0) {
+						boolean valid = Double.isFinite(seconds) && seconds > 0;
+						if (!valid) invalidTimes++;
+						double speed = valid ? 1.02 * distance / seconds : fallback;
+						for (int j = from; j <= i; j++) {
+							Link segment = links.get(j);
+							if (valid && Double.isFinite(speed)) {
+								estimates.merge(segment.getId(), speed, Math::max);
+							} else if (fallback > 0 && isArtificialConnector(segment)) {
+								fallbacks.merge(segment.getId(), fallback, Math::max);
 							}
 						}
 					}
-				}
-			}
-		}
-
-		if (nonPositiveTravelTimes > 0) log.warn("Skipped {} stop-to-stop free-speed estimates with non-positive or non-finite scheduled travel time", nonPositiveTravelTimes);
-		for(Link link : network.getLinks().values()) {
-			if(MiscUtils.collectionsShareMinOneStringEntry(link.getAllowedModes(), networkModes)) {
-				if(necessaryMinSpeeds.containsKey(link.getId())) {
-					double necessaryMinSpeed = necessaryMinSpeeds.get(link.getId());
-					if(necessaryMinSpeed > link.getFreespeed()) {
-						link.setFreespeed(Math.ceil(necessaryMinSpeed));
+					from = i + 1;
+					distance = 0;
+					next++;
+					// Different facilities can share one traversal. Advance to the last call
+					// on this link so the following segment starts at its departure time.
+					// A repeat of the same facility requires a return visit.
+					while (next < stops.size() && link.getId().equals(stops.get(next).getStopFacility().getLinkId())
+							&& !sameFacility(stops.get(next - 1), stops.get(next))) {
+						next++;
 					}
 				}
 			}
 		}
+
+		int applied = 0;
+		for (Link link : network.getLinks().values()) {
+			if (!MiscUtils.collectionsShareMinOneStringEntry(link.getAllowedModes(), networkModes)) continue;
+			Double estimate = estimates.get(link.getId());
+			if (estimate != null) {
+				if (estimate > link.getFreespeed()) link.setFreespeed(Math.ceil(estimate));
+			} else {
+				double fallback = fallbacks.getOrDefault(link.getId(), 0.0);
+				if (fallback > link.getFreespeed()) {
+					link.setFreespeed(fallback);
+					applied++;
+				}
+			}
+		}
+		if (invalidTimes > 0) log.warn("{} segments with missing or non-positive travel time, applied fallback to {} artificial links", invalidTimes, applied);
+	}
+
+	private static boolean sameFacility(TransitRouteStop a, TransitRouteStop b) {
+		return a.getStopFacility().getId().equals(b.getStopFacility().getId());
+	}
+
+	private static boolean isArtificialConnector(Link link) {
+		return link.getAllowedModes().contains(PublicTransitMappingStrings.ARTIFICIAL_LINK_MODE)
+				&& !link.getAllowedModes().contains(PublicTransitMappingStrings.STOP_FACILITY_LOOP_LINK)
+				&& !link.getFromNode().equals(link.getToNode());
 	}
 
 	/**

@@ -67,6 +67,8 @@
 		and "travelTime". -->
 		<param name="travelCostType" value="linkLength" />
 		<parameterset type="transportModeAssignment" >
+			<!-- Fallback in m/s for artificial connectors without a positive timetable estimate. Zero disables it. -->
+			<param name="artificialLinkFallbackSpeed" value="0.0" />
 			<param name="maxLinkCandidateDistance" value="90.0" />
 			<param name="nLinkThreshold" value="6" />
 			<param name="networkModes" value="car,bus" />
@@ -74,6 +76,8 @@
 			<param name="strictLinkRule" value="false" />
 		</parameterset>
 		<parameterset type="transportModeAssignment" >
+			<!-- Fallback in m/s for artificial connectors without a positive timetable estimate. Zero disables it. -->
+			<param name="artificialLinkFallbackSpeed" value="0.0" />
 			<param name="maxLinkCandidateDistance" value="90.0" />
 			<param name="nLinkThreshold" value="6" />
 			<param name="networkModes" value="rail,light_rail" />

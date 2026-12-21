@@ -299,6 +299,15 @@ public class PublicTransitMappingConfigGroup extends ReflectiveConfigGroup {
 		return this.parameterSetsForMode.get(scheduleMode);
 	}
 
+	public Map<String, Double> getArtificialLinkFallbackSpeeds() {
+		Map<String, Double> speeds = new HashMap<>();
+		parameterSetsForMode.forEach((mode, params) -> {
+			double speed = params.getArtificialLinkFallbackSpeed();
+			if (speed > 0) speeds.put(mode, speed);
+		});
+		return speeds;
+	}
+
 	/**
 	 * All links that do not have a transit route on them are removed, except
 	 * the ones listed in this set (typically only car).

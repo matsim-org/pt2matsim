@@ -33,10 +33,16 @@ class StopMatchingTest {
     }
 
     private void route(double[][] coordinates) {
+        route(coordinates, false);
+    }
+
+    private void route(double[][] coordinates, boolean sharedVisit) {
         var factory = schedule.getFactory(); List<TransitRouteStop> stops = new ArrayList<>();
         for (int i = 0; i < coordinates.length; i++) {
             var stop = factory.createTransitStopFacility(Id.create("s" + i, TransitStopFacility.class), new Coord(coordinates[i][0], coordinates[i][1]), false);
-            schedule.addStopFacility(stop); stops.add(factory.createTransitRouteStop(stop, i * 120, i * 120 + 10));
+            schedule.addStopFacility(stop);
+            int time = sharedVisit && i == 2 ? 130 : i * 120;
+            stops.add(factory.createTransitRouteStop(stop, time, time + 10));
         }
         var line = factory.createTransitLine(Id.create("line", TransitLine.class));
         var route = factory.createTransitRoute(Id.create("route", TransitRoute.class), null, stops, "bus");
@@ -54,6 +60,21 @@ class StopMatchingTest {
         config.setNumOfThreads(1); config.setMaxLinkCandidateDistance(10); config.setNLinkThreshold(2);
         config.setStopMatchingReportFile(temporary.resolve("audit.csv").toString());
         return config;
+    }
+
+    @Test void coincidentCallsShareOneTraversalAndBothFacilitiesSurvive() throws Exception {
+        link("road", "a", 0, 0, "b", 400, 0, "bus", "car");
+        route(new double[][] {{50, 0}, {150, 0}, {150, 0}, {350, 0}}, true);
+        new PTMapper(schedule, network).run(config("road,\"LINESTRING (0 0, 400 0)\""));
+        var route = schedule.getTransitLines().values().iterator().next().getRoutes().values().iterator().next();
+        var middle = route.getStops().get(1).getStopFacility();
+        var other = route.getStops().get(2).getStopFacility();
+        assertEquals(4, route.getStops().size());
+        assertNotEquals(middle.getId(), other.getId());
+        assertEquals(middle.getLinkId(), other.getLinkId());
+        assertEquals(1, Collections.frequency(ScheduleTools.getTransitRouteLinkIds(route), middle.getLinkId()));
+        assertTrue(network.getLinks().values().stream().noneMatch(l -> l.getAllowedModes().contains("artificial")));
+        assertTrue(TransitScheduleValidator.validateAll(schedule, network).isValid());
     }
 
     @Test void mapsTwoStopsOnOneCurvedRoadWithoutArtificialLinks() throws Exception {

@@ -140,7 +140,12 @@ public class LinkCandidateCreatorStandard implements LinkCandidateCreator {
 					/*
 					  if stop facility already has a referenced link
 					 */
-					if(currentStopFacility.getLinkId() != null) {
+					if (PTMapperTools.sameVisit(transitRoute, previousRouteStop, currentRouteStop)
+							&& (currentStopFacility.getLinkId() == null || (previousLinks.size() == 1
+							&& previousLinks.iterator().next().getId().equals(currentStopFacility.getLinkId())))) {
+						// Share the set so separation from the next physical stop applies to both calls.
+						currentLinks = previousLinks;
+					} else if(currentStopFacility.getLinkId() != null) {
 						currentLinks.add(network.getLinks().get(currentStopFacility.getLinkId()));
 						if(previousLinks.contains(network.getLinks().get(currentStopFacility.getLinkId()))) {
 							previousLinks.remove(network.getLinks().get(currentStopFacility.getLinkId()));
@@ -163,7 +168,9 @@ public class LinkCandidateCreatorStandard implements LinkCandidateCreator {
 					/*
 					  Separate links that belong to two subsequent stops
 					 */
-					PTMapperTools.separateLinks(currentStopFacility.getCoord(), currentLinks, previousStopFacility.getCoord(), previousLinks);
+					if (currentLinks != previousLinks) {
+						PTMapperTools.separateLinks(currentStopFacility.getCoord(), currentLinks, previousStopFacility.getCoord(), previousLinks);
+					}
 
 					candidates.put(PublicTransitStop.createId(transitLine, transitRoute, previousRouteStop), previousLinks);
 					candidates.put(PublicTransitStop.createId(transitLine, transitRoute, currentRouteStop), currentLinks);

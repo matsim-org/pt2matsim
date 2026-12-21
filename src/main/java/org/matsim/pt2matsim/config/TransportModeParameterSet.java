@@ -30,6 +30,21 @@ public class TransportModeParameterSet extends ReflectiveConfigGroup{
 	private int numberOfLinkCandidates = 6;
 	private double maximumSearchDistance = 90;
 	private boolean imposeStrictLinksRule = false;
+	private double artificialLinkFallbackSpeed;
+
+	/** Metres per second for artificial connectors without a usable schedule. Zero disables the fallback. */
+	@StringGetter("artificialLinkFallbackSpeed")
+	public double getArtificialLinkFallbackSpeed() {
+		return artificialLinkFallbackSpeed;
+	}
+
+	@StringSetter("artificialLinkFallbackSpeed")
+	public void setArtificialLinkFallbackSpeed(double speed) {
+		if (!Double.isFinite(speed) || speed < 0) {
+			throw new IllegalArgumentException("artificialLinkFallbackSpeed must be finite and non-negative (m/s)");
+		}
+		artificialLinkFallbackSpeed = speed;
+	}
 
 	public TransportModeParameterSet() {
 		super(GROUP_NAME);

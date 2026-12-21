@@ -38,6 +38,7 @@ import org.matsim.pt2matsim.tools.debug.ScheduleCleaner;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
@@ -123,7 +124,7 @@ public class PTMapper {
 				config.getNumOfThreads(), config.getMaxTravelCostFactor(),
 				config.getScheduleFreespeedModes(), config.getModesToKeepOnCleanUp(),
 				config.getRemoveNotUsedStopFacilities(), config.getChunkSize(),
-				config.getBoundedSearch());
+				config.getBoundedSearch(), config.getArtificialLinkFallbackSpeeds());
 		if (geometry != null) geometry.write(config.getOutputNetworkGeometryFile());
 	}
 
@@ -153,6 +154,14 @@ public class PTMapper {
 	public void run(LinkCandidateCreator linkCandidates, ScheduleRoutersFactory scheduleRoutersFactory, int numThreads,
 			double maxTravelCostFactor, Set<String> scheduleFreespeedModes, Set<String> modesToKeepOnCleanup,
 			boolean removeNotUsedStopFacilities, int chunkSize, boolean boundedSearch)
+			throws InterruptedException, ExecutionException {
+		run(linkCandidates, scheduleRoutersFactory, numThreads, maxTravelCostFactor, scheduleFreespeedModes,
+				modesToKeepOnCleanup, removeNotUsedStopFacilities, chunkSize, boundedSearch, Map.of());
+	}
+
+	private void run(LinkCandidateCreator linkCandidates, ScheduleRoutersFactory scheduleRoutersFactory, int numThreads,
+			double maxTravelCostFactor, Set<String> scheduleFreespeedModes, Set<String> modesToKeepOnCleanup,
+			boolean removeNotUsedStopFacilities, int chunkSize, boolean boundedSearch, Map<String, Double> fallbackSpeeds)
 			throws InterruptedException, ExecutionException {
 		if (schedule == null)
 			throw new RuntimeException("No schedule defined!");
@@ -287,7 +296,7 @@ public class PTMapper {
 		log.info("=============================");
 		log.info("Clean schedule and network...");
 		long phase6Start = System.nanoTime();
-		cleanScheduleAndNetwork(scheduleFreespeedModes, modesToKeepOnCleanup, removeNotUsedStopFacilities);
+		cleanScheduleAndNetwork(scheduleFreespeedModes, modesToKeepOnCleanup, removeNotUsedStopFacilities, fallbackSpeeds);
 		logPhase("CleanScheduleAndNetwork", System.nanoTime() - phase6Start);
 
 		/*
@@ -342,11 +351,11 @@ public class PTMapper {
 	}
 
 	private void cleanScheduleAndNetwork(Set<String> scheduleFreespeedModes, Set<String> modesToKeepOnCleanup,
-			boolean removeNotUsedStopFacilities) {
+			boolean removeNotUsedStopFacilities, Map<String, Double> fallbackSpeeds) {
 		NetworkTools.resetLinkLength(network, PublicTransitMappingStrings.ARTIFICIAL_LINK_MODE);
 
 		// changing the freespeed of the artificial links (value is used in simulations)
-		ScheduleTools.setFreeSpeedBasedOnSchedule(network, schedule, scheduleFreespeedModes);
+		ScheduleTools.setFreeSpeedBasedOnSchedule(network, schedule, scheduleFreespeedModes, fallbackSpeeds);
 
 		// Remove unnecessary parts of schedule
 		ScheduleCleaner.removeNotUsedTransitLinks(schedule, network, modesToKeepOnCleanup, true);
