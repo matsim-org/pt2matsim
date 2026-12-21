@@ -748,9 +748,17 @@ public class GtfsFeedImpl implements GtfsFeed {
 			String[] header = reader.readNext();
 			Map<String, Integer> col = getIndices(header, GtfsDefinitions.Files.TRANSFERS.columns, GtfsDefinitions.Files.TRANSFERS.optionalColumns);
 
+			int forRoutesOrTrips = 0;
 			String[] line = reader.readNext();
 			while(line != null) {
 				l++;
+				// MATSim knows minimal transfer times per stop pair only; a rule for single routes or trips must not
+				// apply to every route at these stops
+				if(isForRoutesOrTrips(line, col)) {
+					forRoutesOrTrips++;
+					line = reader.readNext();
+					continue;
+				}
 				String fromStopId = line[col.get(GtfsDefinitions.FROM_STOP_ID)];
 				String toStopId = line[col.get(GtfsDefinitions.TO_STOP_ID)];
 				GtfsDefinitions.TransferType transferType = GtfsDefinitions.TransferType.values()[Integer.parseInt(line[col.get(GtfsDefinitions.TRANSFER_TYPE)])];
@@ -770,6 +778,9 @@ public class GtfsFeedImpl implements GtfsFeed {
 				line = reader.readNext();
 			}
 			reader.close();
+			if(forRoutesOrTrips > 0) {
+				log.info("...     " + forRoutesOrTrips + " transfers for single routes or trips left out");
+			}
 		} catch (ArrayIndexOutOfBoundsException i) {
 			throw new RuntimeException("Line " + l + " in transfers.txt is empty or malformed.");
 		} catch (FileNotFoundException e) {
@@ -783,6 +794,16 @@ public class GtfsFeedImpl implements GtfsFeed {
 		if(transfersFileFound) {
 			log.info("...     transfers.txt loaded");
 		}
+	}
+
+	private static boolean isForRoutesOrTrips(String[] line, Map<String, Integer> col) {
+		for(String column : new String[]{GtfsDefinitions.FROM_ROUTE_ID, GtfsDefinitions.TO_ROUTE_ID, GtfsDefinitions.FROM_TRIP_ID, GtfsDefinitions.TO_TRIP_ID}) {
+			Integer index = col.get(column);
+			if(index != null && index < line.length && !line[index].isBlank()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	protected String unzip(String compressedZip) {

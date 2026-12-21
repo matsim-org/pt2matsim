@@ -102,6 +102,10 @@ public final class GtfsDefinitions {
 	public static final String TO_STOP_ID = "to_stop_id";
 	public static final String TRANSFER_TYPE = "transfer_type";
 	public static final String MIN_TRANSFER_TIME = "min_transfer_time";
+	public static final String FROM_ROUTE_ID = "from_route_id";
+	public static final String TO_ROUTE_ID = "to_route_id";
+	public static final String FROM_TRIP_ID = "from_trip_id";
+	public static final String TO_TRIP_ID = "to_trip_id";
 
 
 	/**
@@ -154,7 +158,7 @@ public final class GtfsDefinitions {
 		TRANSFERS("Transfer",
 				"transfers.txt",
 				new String[]{FROM_STOP_ID, TO_STOP_ID, TRANSFER_TYPE},
-				new String[]{MIN_TRANSFER_TIME});
+				new String[]{MIN_TRANSFER_TIME, FROM_ROUTE_ID, TO_ROUTE_ID, FROM_TRIP_ID, TO_TRIP_ID});
 
 		public final String name;
 		public final String fileName;

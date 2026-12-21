@@ -184,15 +184,24 @@ public class GtfsConverter {
 		MinimalTransferTimes minimalTransferTimes = schedule.getMinimalTransferTimes();
 
 		for(Transfer transfer : feed.getTransfers()) {
-			if(!transfer.getTransferType().equals(GtfsDefinitions.TransferType.TRANSFER_NOT_POSSIBLE)) {
-				Id<TransitStopFacility> fromStop = Id.create(transfer.getFromStopId(), TransitStopFacility.class);
-				Id<TransitStopFacility> toStop = Id.create(transfer.getToStopId(), TransitStopFacility.class);
+			GtfsDefinitions.TransferType type = transfer.getTransferType();
+			// not possible: no transfer; linked trips (in-seat, reboard) belong to trips, not to the stop pair
+			if(type.equals(GtfsDefinitions.TransferType.TRANSFER_NOT_POSSIBLE)
+					|| type.equals(GtfsDefinitions.TransferType.LINKED_TRIP_TRANSFER_IN_SEAT)
+					|| type.equals(GtfsDefinitions.TransferType.LINKED_TRIP_TRANSFER_REBOARD)) {
+				continue;
+			}
+			Id<TransitStopFacility> fromStop = Id.create(transfer.getFromStopId(), TransitStopFacility.class);
+			Id<TransitStopFacility> toStop = Id.create(transfer.getToStopId(), TransitStopFacility.class);
 
-				// Note: Timed transfer points (type 1) cannot be represented with minimalTransferTimes only
-				double minTransferTime = 0;
-				if(transfer.getTransferType().equals(GtfsDefinitions.TransferType.REQUIRES_MIN_TRANSFER_TIME)) {
-					minTransferTime = transfer.getMinTransferTime();
-				}
+			// Note: Timed transfer points (type 1) cannot be represented with minimalTransferTimes only
+			double minTransferTime = 0;
+			if(type.equals(GtfsDefinitions.TransferType.REQUIRES_MIN_TRANSFER_TIME)) {
+				minTransferTime = transfer.getMinTransferTime();
+			}
+			// several rules for a stop pair keep the longest time, whatever the order of the transfers
+			double existing = minimalTransferTimes.get(fromStop, toStop);
+			if(Double.isNaN(existing) || minTransferTime > existing) {
 				minimalTransferTimes.set(fromStop, toStop, minTransferTime);
 			}
 		}
