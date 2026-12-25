@@ -11,7 +11,7 @@ import org.matsim.core.config.groups.GlobalConfigGroup;
 import org.matsim.core.config.groups.RoutingConfigGroup;
 import org.matsim.core.router.AStarLandmarksFactory;
 import org.matsim.core.router.speedy.StaticCHRouterFactory;
-import org.matsim.core.router.speedy.SpeedyALTFactory;
+import org.matsim.core.router.speedy.TransitSpeedyALTFactory;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelDisutility;
@@ -254,7 +254,7 @@ public class ScheduleRoutersStandard implements ScheduleRouters {
 		private static LeastCostPathCalculatorFactory createLcpFactory(RoutingAlgorithmType routerType,
 				int nThreads, int networkRoutingLandmarks) {
 			if (routerType.equals(RoutingAlgorithmType.SpeedyALT)) {
-				return new SpeedyALTFactory();
+				return new TransitSpeedyALTFactory();
 			} else if (routerType.equals(RoutingAlgorithmType.AStarLandmarks)) {
 				return new AStarLandmarksFactory(nThreads, networkRoutingLandmarks);
 			} else if (routerType.equals(RoutingAlgorithmType.CHRouter)) {
