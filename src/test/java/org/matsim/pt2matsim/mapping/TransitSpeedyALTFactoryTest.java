@@ -69,6 +69,17 @@ class TransitSpeedyALTFactoryTest {
         assertThrows(IllegalArgumentException.class, () -> router.calcLeastCostPath(start, target, 0, null, null, Double.NaN));
     }
 
+    @Test void disconnectedTargetDoesNotExpandInfinitePriorityStates() {
+        Node a = node("island-a", 0, 0), b = node("island-b", 1, 0);
+        Node c = node("island-c", 2, 0), d = node("island-d", 3, 0), x = node("island-x", 4, 0);
+        Link start = link(a, b, 1), via = link(b, c, 1), target = link(d, x, 1);
+        link(c, b, 1);
+        var calculator = new TransitSpeedyALTFactory().createPathCalculator(network, distance,
+                (l, t, p, v) -> { throw new AssertionError("No edge should be explored"); });
+        assertNull(calculator.calcLeastCostPath(start, target, 0, null, null, 100));
+        assertTrue(calculator.calcLeastCostPath(start, via, 0, null, null, 0).links.isEmpty());
+    }
+
     @Test void switchingCostModelsCannotReuseIncompatibleLandmarkDistances() {
         Node a = node("a", 0, 0), b = node("b", 1, 0), c = node("c", 2, 0), d = node("d", 3, 0);
         Node x = node("x", 1, 1);
