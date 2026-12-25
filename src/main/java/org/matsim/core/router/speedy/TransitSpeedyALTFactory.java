@@ -137,7 +137,11 @@ public final class TransitSpeedyALTFactory implements LeastCostPathCalculatorFac
             }
             if (!reachableGoal) return null;
             queue.clear();
-            queue.insert(start, shared.landmarks.estimate(start, destinationFrom, destinationTo));
+            // A one-sided infinite landmark difference proves no finite path to any
+            // eligible approach. Infinite queue keys also destroy best-first order.
+            double initial = shared.landmarks.estimate(start, destinationFrom, destinationTo);
+            if (initial == Double.POSITIVE_INFINITY) return null;
+            queue.insert(start, initial);
             costs[start] = 0;
             times[start] = departure;
             previous[start] = -1;
@@ -156,6 +160,7 @@ public final class TransitSpeedyALTFactory implements LeastCostPathCalculatorFac
                     // bound the actual disutility and use ALT for queue ordering.
                     if (value > maxCost || (seen[next] == query && value >= costs[next])) continue;
                     double estimate = shared.landmarks.estimate(next, destinationFrom, destinationTo);
+                    if (estimate == Double.POSITIVE_INFINITY) continue;
                     if (seen[next] == query) queue.decreaseKey(next, value + estimate);
                     else queue.insert(next, value + estimate);
                     seen[next] = query;
