@@ -1026,9 +1026,7 @@ public class OsmMultimodalNetworkConverter {
 		Map<String, String> tags = way.getTags();
 		if (config.getRespectVehicleAccess() && tags.containsKey(Osm.Key.HIGHWAY)) {
 			// Explicit directional permissions must not leak into the opposite direction.
-			String busAccess = vehicleAccess(way, Osm.Value.BUS, forward);
-			if ((hasAccessTag(way, Osm.Key.BUS, forward) || hasAccessTag(way, Osm.Key.PSV, forward))
-					&& (Osm.Value.YES.equals(busAccess) || Osm.Value.DESIGNATED.equals(busAccess))) {
+			if (hasExplicitBusAccess(way, forward)) {
 				modes.add(Osm.Value.BUS);
 				modes.add(TransportMode.pt);
 			}
@@ -1040,6 +1038,12 @@ public class OsmMultimodalNetworkConverter {
 			modes.removeIf(mode -> !vehicleModeAllowed(way, mode, forward));
 		}
 		return modes;
+	}
+
+	private boolean hasExplicitBusAccess(Osm.Way way, boolean forward) {
+		if (!hasAccessTag(way, Osm.Key.BUS, forward) && !hasAccessTag(way, Osm.Key.PSV, forward)) return false;
+		String access = vehicleAccess(way, Osm.Value.BUS, forward);
+		return Osm.Value.YES.equals(access) || Osm.Value.DESIGNATED.equals(access);
 	}
 
 	private boolean hasAccessTag(Osm.Way way, String key, boolean forward) {
@@ -1105,9 +1109,7 @@ public class OsmMultimodalNetworkConverter {
 	protected boolean wayHasPublicTransit(Osm.Way way) {
 		if (config.getRespectVehicleAccess()) {
 			for (boolean forward : new boolean[] {true, false}) {
-				String access = vehicleAccess(way, Osm.Value.BUS, forward);
-				if ((hasAccessTag(way, Osm.Key.BUS, forward) || hasAccessTag(way, Osm.Key.PSV, forward))
-						&& (Osm.Value.YES.equals(access) || Osm.Value.DESIGNATED.equals(access))) {
+				if (hasExplicitBusAccess(way, forward)) {
 					return true;
 				}
 			}
@@ -1215,6 +1217,38 @@ public class OsmMultimodalNetworkConverter {
 	}
 
 	/**
+	 * Local bus services may operate on an isolated street network. The cleaner
+	 * removes only the temporary mode, so the original direction and permissions
+	 * are still available. Never grant access on the strength of a PT relation alone.
+	 */
+	private void restoreExplicitBusAccess(Network subnetwork, String tmpMode) {
+		Set<Id<Link>> restored = new HashSet<>();
+		for (Link link : subnetwork.getLinks().values()) {
+			if (link.getAllowedModes().contains(tmpMode) || !link.getAllowedModes().contains(Osm.Value.BUS)) continue;
+			Osm.Way way = osmData.getWays().get(osmIds.get(link.getId()));
+			if (way.getTags().containsKey(Osm.Key.HIGHWAY) && hasExplicitBusAccess(way, linkForward.get(link.getId()))) {
+				NetworkUtils.addAllowedMode(link, tmpMode);
+				restored.add(link.getId());
+			}
+		}
+		log.info("Preserved {} directed links with explicit bus access outside the main component", restored.size());
+		if (restored.isEmpty()) return;
+
+		// The cleaner also drops restrictions that touch a removed direction.
+		// Recover complete sequences, including those starting on a retained road.
+		for (Link link : subnetwork.getLinks().values()) {
+			if (!link.getAllowedModes().contains(tmpMode)) continue;
+			DisallowedNextLinks original = NetworkUtils.getDisallowedNextLinks(network.getLinks().get(link.getId()));
+			if (original == null) continue;
+			for (List<Id<Link>> sequence : original.getDisallowedLinkSequences(Osm.Value.BUS)) {
+				if (restored.contains(link.getId()) || sequence.stream().anyMatch(restored::contains)) {
+					NetworkUtils.getOrCreateDisallowedNextLinks(link).addDisallowedLinkSequence(tmpMode, sequence);
+				}
+			}
+		}
+	}
+
+	/**
 	 * Makes sure that consistent routable sub networks are created.
 	 */
 	protected void cleanNetwork() {
@@ -1246,6 +1280,11 @@ public class OsmMultimodalNetworkConverter {
 			// clean
 			DisallowedNextLinksUtils.clean(subnetwork);
 			new TurnRestrictionsNetworkCleaner().run(subnetwork, tmpMode);
+
+			if (config.getRespectVehicleAccess() && config.getPreserveExplicitBusAccess()
+					&& Osm.Value.BUS.equals(subnetworkMode) && allowedTransportModes.contains(Osm.Value.BUS)) {
+				restoreExplicitBusAccess(subnetwork, tmpMode);
+			}
 
 			// remove all links without tmpMode
 			subnetwork.getLinks().values().stream()

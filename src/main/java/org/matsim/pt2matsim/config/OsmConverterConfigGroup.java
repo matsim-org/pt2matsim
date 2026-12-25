@@ -80,6 +80,18 @@ public class OsmConverterConfigGroup extends ReflectiveConfigGroup {
 	}
 
 	@Parameter
+	@Comment("With respectVehicleAccess, keep directions explicitly open to buses (bus/psv=yes or designated) outside the largest bus component. Other modes are cleaned as usual.")
+	private boolean preserveExplicitBusAccess = false;
+
+	public boolean getPreserveExplicitBusAccess() {
+		return preserveExplicitBusAccess;
+	}
+
+	public void setPreserveExplicitBusAccess(boolean preserve) {
+		this.preserveExplicitBusAccess = preserve;
+	}
+
+	@Parameter
 	@Comment("Respect unconditional vehicle access restrictions on roads (no, private, permit, agricultural, forestry, delivery), with mode-specific overrides, including :forward and :backward. Destination, customers and conditional restrictions are unchanged. Default: false.")
 	private boolean respectVehicleAccess = false;
 

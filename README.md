@@ -55,6 +55,16 @@ eligible artificial connectors with no positive travel-time estimate across any 
 share a connector, the largest configured fallback applies. Real roads and stop loops are excluded from this
 fallback. A fallback cannot resolve a timetable that assigns zero time between distant stops.
 
+### Isolated streets with explicit bus access
+
+In the OSM converter, enable both `respectVehicleAccess` and `preserveExplicitBusAccess`
+to retain local bus services outside the main connected bus network. The latter defaults to
+`false`. The bus subnetwork must include `bus` among its source modes. Only previously
+allowed directions with effective `bus` or `psv` access of `yes` or `designated` qualify.
+A specific restriction such as `bus:backward=no` still overrides `psv=yes`. The converter
+preserves complete bus turn restrictions on the retained streets. Other modes follow
+their usual connectivity checks. Bus routers must handle disconnected components.
+
 ### Optional free-flow timetable for request stops
 
 To simulate every listed call, run `Gtfs2TransitSchedule` without `--ignore-on-demand-stops`. In
