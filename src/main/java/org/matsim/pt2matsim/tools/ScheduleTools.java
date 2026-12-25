@@ -602,45 +602,31 @@ public final class ScheduleTools {
 				// offsets that were themselves generated from network speeds.
 				if (OnDemandRouteRetimer.wasRetimed(route)) continue;
 
-				// A vehicle starts at the end of its first link. As before, apply the first
-				// estimate to that link too, but exclude its length from the travel distance.
+				// Use the same visits as the retimer, including return trips on the same link.
 				List<Link> links = NetworkTools.getLinksFromIds(network, ids);
-				double distance = -links.get(0).getLength();
+				List<Integer> positions = stopLinkPositions(route, ids);
 				double fallback = fallbackSpeeds.getOrDefault(route.getTransportMode(), 0.0);
-				int from = 0;
-				int next = 1;
-				for (int i = 0; i < links.size() && next < stops.size(); i++) {
-					Link link = links.get(i);
-					distance += link.getLength();
-					if (!link.getId().equals(stops.get(next).getStopFacility().getLinkId())) continue;
-					TransitRouteStop previous = stops.get(next - 1);
-					TransitRouteStop current = stops.get(next);
-					if (i == 0 && sameFacility(previous, current)) continue;
+				for (int next = 1; next < stops.size(); next++) {
+					int start = positions.get(next - 1);
+					int end = positions.get(next);
+					if (start == end) continue;
+					double distance = 0;
+					for (int j = start + 1; j <= end; j++) distance += links.get(j).getLength();
+					if (distance <= 0) continue;
 
-					double departure = previous.getDepartureOffset().orElse(next == 1 ? 0 : Double.NaN);
-					double seconds = current.getArrivalOffset().orElse(Double.NaN) - departure;
-					if (distance > 0) {
-						boolean valid = Double.isFinite(seconds) && seconds > 0;
-						if (!valid) invalidTimes++;
-						double speed = valid ? 1.02 * distance / seconds : fallback;
-						for (int j = from; j <= i; j++) {
-							Link segment = links.get(j);
-							if (valid && Double.isFinite(speed)) {
-								estimates.merge(segment.getId(), speed, Math::max);
-							} else if (fallback > 0 && isArtificialConnector(segment)) {
-								fallbacks.merge(segment.getId(), fallback, Math::max);
-							}
+					double departure = stops.get(next - 1).getDepartureOffset().orElse(next == 1 ? 0 : Double.NaN);
+					double seconds = stops.get(next).getArrivalOffset().orElse(Double.NaN) - departure;
+					boolean valid = Double.isFinite(seconds) && seconds > 0;
+					if (!valid) invalidTimes++;
+					double speed = valid ? 1.02 * distance / seconds : fallback;
+					// Include the initial link in the first estimate, but exclude its length.
+					for (int j = start == 0 ? 0 : start + 1; j <= end; j++) {
+						Link segment = links.get(j);
+						if (valid && Double.isFinite(speed)) {
+							estimates.merge(segment.getId(), speed, Math::max);
+						} else if (fallback > 0 && isArtificialConnector(segment)) {
+							fallbacks.merge(segment.getId(), fallback, Math::max);
 						}
-					}
-					from = i + 1;
-					distance = 0;
-					next++;
-					// Different facilities can share one traversal. Advance to the last call
-					// on this link so the following segment starts at its departure time.
-					// A repeat of the same facility requires a return visit.
-					while (next < stops.size() && link.getId().equals(stops.get(next).getStopFacility().getLinkId())
-							&& !sameFacility(stops.get(next - 1), stops.get(next))) {
-						next++;
 					}
 				}
 			}
@@ -663,31 +649,41 @@ public final class ScheduleTools {
 		if (invalidTimes > 0) log.warn("{} segments with missing or non-positive travel time, applied fallback to {} artificial links", invalidTimes, applied);
 	}
 
-	/** Map calls to traversals in route order. Different facilities may share a traversal. */
+	/** Map calls to link occurrences. Only a simultaneous visit at one location can share an occurrence. */
 	public static List<Integer> stopLinkPositions(TransitRoute route, List<Id<Link>> path) {
 		List<Integer> positions = new ArrayList<>(route.getStops().size());
+		matchStops(route, path, null, null, positions);
+		return positions;
+	}
+
+	/** Validate a proposed link change without mutating the schedule or allocating a list of positions. */
+	static boolean acceptsStopLink(TransitRoute route, List<Id<Link>> path, TransitRouteStop changed, Id<Link> link) {
+		return matchStops(route, path, changed, link, null);
+	}
+
+	private static boolean matchStops(TransitRoute route, List<Id<Link>> path, TransitRouteStop changed,
+			Id<Link> replacement, List<Integer> positions) {
 		int cursor = 0;
 		TransitRouteStop previous = null;
 		for (TransitRouteStop stop : route.getStops()) {
-			Id<Link> id = stop.getStopFacility().getLinkId();
-			if (previous != null && sameFacility(previous, stop)) cursor++;
+			Id<Link> id = stop == changed ? replacement : stop.getStopFacility().getLinkId();
+			if (previous != null && path.get(cursor).equals(id)) {
+				if (!PTMapperTools.sameVisit(route, previous, stop)) cursor++;
+			}
 			// A circular service can end at another facility on its starting link.
-			if (positions.size() == route.getStops().size() - 1 && path.size() > 2 && path.getLast().equals(id)) {
+			if (stop == route.getStops().getLast() && path.size() > 2 && path.getLast().equals(id)) {
 				cursor = Math.max(cursor, path.size() - 1);
 			}
 			while (cursor < path.size() && !path.get(cursor).equals(id)) cursor++;
 			if (cursor == path.size()) {
+				if (changed != null) return false;
 				throw new IllegalArgumentException("Stop " + stop.getStopFacility().getId()
 						+ " missing or out of order on route " + route.getId() + " at link " + id);
 			}
-			positions.add(cursor);
+			if (positions != null) positions.add(cursor);
 			previous = stop;
 		}
-		return positions;
-	}
-
-	private static boolean sameFacility(TransitRouteStop a, TransitRouteStop b) {
-		return a.getStopFacility().getId().equals(b.getStopFacility().getId());
+		return true;
 	}
 
 	static boolean isArtificialConnector(Link link) {

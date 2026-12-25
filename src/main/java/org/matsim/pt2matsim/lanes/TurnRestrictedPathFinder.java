@@ -9,7 +9,9 @@ import org.matsim.pt2matsim.config.PublicTransitMappingStrings;
 import org.matsim.pt2matsim.tools.PTMapperTools;
 
 /** Bounded Dijkstra with restriction-prefix states, including the destination link. */
-final class TurnRestrictedPathFinder {
+public final class TurnRestrictedPathFinder {
+    private TurnRestrictedPathFinder() { }
+
     private record State(Id<Node> node, Set<List<Id<Link>>> pending) { }
     private record Label(State state, double cost, Label previous, Link via) { }
 
@@ -27,18 +29,55 @@ final class TurnRestrictedPathFinder {
         return Set.copyOf(next);
     }
 
-    static int firstForbiddenEnd(Network network, List<Id<Link>> path, String mode) {
-        Set<List<Id<Link>>> pending = Set.of();
-        for (int i = 0; i < path.size(); i++) {
-            pending = advance(network, pending, path.get(i), mode);
-            if (pending == null) return i;
-        }
-        return -1;
+    /** Check only sequences introduced by extending an existing route at one end. */
+    public static boolean allowsExtension(Network network, List<Id<Link>> path, String mode, boolean prepend) {
+        return firstViolation(network, path, mode, prepend ? 1 : path.size(), prepend ? 0 : path.size() - 1) == null;
     }
 
-    /** Returns intermediate link IDs; history includes the source candidate link. */
-    static List<Id<Link>> find(Network network, List<Id<Link>> history, Link target, String mode,
+    record Violation(int start, int end) { }
+
+    static Violation firstViolation(Network network, List<Id<Link>> path, String mode) {
+        return firstViolation(network, path, mode, path.size(), 0);
+    }
+
+    static int firstForbiddenEnd(Network network, List<Id<Link>> path, String mode) {
+        Violation violation = firstViolation(network, path, mode);
+        return violation == null ? -1 : violation.end();
+    }
+
+    // Match contiguous sequences directly. Stop boundaries never clear the restriction history.
+    private static Violation firstViolation(Network network, List<Id<Link>> path, String mode, int starts, int minEnd) {
+        int first = path.size(), start = -1;
+        for (int i = 0; i < starts && i < first; i++) {
+            Link link = network.getLinks().get(path.get(i));
+            if (link == null) throw new IllegalArgumentException("Missing route link " + path.get(i));
+            var rules = NetworkUtils.getDisallowedNextLinks(link);
+            if (rules == null) continue;
+            for (var sequence : rules.getDisallowedLinkSequences(mode)) {
+                int end = i + sequence.size();
+                if (end < minEnd || end >= first || sequence.isEmpty()) continue;
+                if (path.subList(i + 1, end + 1).equals(sequence)) {
+                    start = i;
+                    first = end;
+                }
+            }
+        }
+        return start < 0 ? null : new Violation(start, first);
+    }
+
+    private static boolean accepts(Network network, Set<List<Id<Link>>> pending, List<Id<Link>> continuation, String mode) {
+        for (Id<Link> id : continuation) {
+            pending = advance(network, pending, id, mode);
+            if (pending == null) return false;
+        }
+        return true;
+    }
+
+    /** History includes the source stop link. Continuation starts with the target
+     * stop link and can extend past it to constrain the next departure. */
+    static List<Id<Link>> find(Network network, List<Id<Link>> history, List<Id<Link>> continuation, String mode,
             TravelCostType costType, double maxCost) {
+        Link target = network.getLinks().get(continuation.getFirst());
         Set<List<Id<Link>>> pending = Set.of();
         for (Id<Link> id : history) {
             pending = advance(network, pending, id, mode);
@@ -55,7 +94,7 @@ final class TurnRestrictedPathFinder {
             if (label.cost > costs.getOrDefault(label.state, Double.POSITIVE_INFINITY)) continue;
             if (label.cost > maxCost) return null;
             if (label.state.node.equals(target.getFromNode().getId())
-                    && advance(network, label.state.pending, target.getId(), mode) != null) {
+                    && accepts(network, label.state.pending, continuation, mode)) {
                 List<Id<Link>> result = new ArrayList<>();
                 for (Label at = label; at.via != null; at = at.previous) result.add(at.via.getId());
                 Collections.reverse(result); return result;

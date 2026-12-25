@@ -13,9 +13,9 @@ class PTMapperStopOrderTest {
     @Test void closerReferencesCannotReverseTwoConsecutiveStops() {
         Fixture f = fixture(0, 4, new int[]{0,1,2,4}, new double[][]{{-15,0},{10,8},{8,0},{28,10}});
         assertTrue(ordered(f.route));
-        assertTrue(PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network) > 0);
-        assertTrue(ordered(f.route), "Old pulling logic moves the middle stops to L2 then L1");
-        assertNotEquals(List.of("L2", "L1"), f.route.getStops().subList(1,3).stream().map(s -> s.getStopFacility().getLinkId().toString()).toList());
+        // Both proposed moves would collapse physically distinct stops onto one traversal.
+        assertEquals(0, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network));
+        assertEquals(List.of(0, 1, 2, 4), ScheduleTools.stopLinkPositions(f.route, ScheduleTools.getTransitRouteLinkIds(f.route)));
         // Also stays valid through the mapper's fixed-point passes.
         for (int i=0;i<10;i++) {
             int changed=PTMapperTools.pullChildStopFacilitiesTogether(f.schedule,f.network);
@@ -23,6 +23,43 @@ class PTMapperStopOrderTest {
             if(changed==0) return;
         }
         fail("Pulling should converge");
+    }
+
+    @Test void closerLinkMustNotAbsorbThePreviousOrNextStop() {
+        for (double[][] coords : List.of(
+                new double[][]{{-15,0},{10,2},{10,9},{28,10}},
+                new double[][]{{-15,0},{2,0},{9,0},{28,10}})) {
+            Fixture f = fixture(0, 4, new int[]{0,1,2,4}, coords);
+            assertEquals(0, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network));
+            assertEquals(List.of(0, 1, 2, 4),
+                    ScheduleTools.stopLinkPositions(f.route, ScheduleTools.getTransitRouteLinkIds(f.route)));
+        }
+    }
+
+    @Test void projectedStopsUseTheDownstreamServicePoint() {
+        // L2 runs through the stop, but ends 9 m beyond it. L1 ends only 1 m away.
+        for (int start : List.of(1,2)) {
+            Fixture f = fixture(0,4,new int[]{0,start,4},new double[][]{{-15,0},{10,1},{28,10}});
+            assertEquals(start-1, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network, Set.of("bus")));
+            assertEquals("L1", f.route.getStops().get(1).getStopFacility().getLinkId().toString());
+            assertEquals(0, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network, Set.of("bus")));
+        }
+    }
+
+    @Test void projectedStopOnALoopCanMoveWithoutChangingRepeatedCalls() {
+        Fixture f = fixture(0,4,new int[]{0,2,4},new double[][]{{-15,0},{10,1},{28,10}});
+        TransitStopFacility first = f.route.getStops().getFirst().getStopFacility();
+        TransitStopFacility last = f.route.getStops().getLast().getStopFacility();
+        var id = ScheduleTools.createChildStopFacilityId(ScheduleTools.createParentStopFacilityId(first), last.getLinkId());
+        var returning = f.schedule.getFactory().createTransitStopFacility(id, first.getCoord(), false);
+        returning.setLinkId(last.getLinkId());
+        f.schedule.addStopFacility(returning);
+        f.route.getStops().getLast().setStopFacility(returning);
+        assertTrue(ScheduleTools.routeHasStopSequenceLoop(f.route));
+        assertEquals(1, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network, Set.of("bus")));
+        assertEquals("L1", f.route.getStops().get(1).getStopFacility().getLinkId().toString());
+        assertSame(first, f.route.getStops().getFirst().getStopFacility());
+        assertSame(returning, f.route.getStops().getLast().getStopFacility());
     }
 
     @Test void legitimateInteriorImprovementStillWorks() {
@@ -37,6 +74,31 @@ class PTMapperStopOrderTest {
         PTMapperTools.pullChildStopFacilitiesTogether(f.schedule,f.network);
         assertEquals("L0",f.route.getRoute().getStartLinkId().toString());
         assertEquals("L4",f.route.getRoute().getEndLinkId().toString());
+        assertTrue(ordered(f.route));
+    }
+
+    @Test void endpointImprovementsCannotIntroduceProhibitedTurns() {
+        Fixture f = fixture(1,3,new int[]{1,2,3},new double[][]{{-15,0},{10,5},{28,10}});
+        NetworkUtils.addDisallowedNextLinks(f.network.getLinks().get(Id.createLinkId("L0")), "bus",
+                List.of(Id.createLinkId("L1")));
+        NetworkUtils.addDisallowedNextLinks(f.network.getLinks().get(Id.createLinkId("L1")), "bus",
+                List.of(Id.createLinkId("L2"), Id.createLinkId("L3"), Id.createLinkId("L4")));
+        assertEquals(0, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network));
+        assertEquals("L1", f.route.getRoute().getStartLinkId().toString());
+        assertEquals("L3", f.route.getRoute().getEndLinkId().toString());
+        assertTrue(ordered(f.route));
+    }
+
+    @Test void secondExtensionSeesFirstExtensionAndRespectsMode() {
+        Fixture f = fixture(1,3,new int[]{1,2,3},new double[][]{{-15,0},{10,5},{28,10}});
+        Link approach = f.network.getLinks().get(Id.createLinkId("L0"));
+        NetworkUtils.addDisallowedNextLinks(approach, "car", List.of(Id.createLinkId("L1")));
+        NetworkUtils.addDisallowedNextLinks(approach, "bus", List.of(Id.createLinkId("L1"),
+                Id.createLinkId("L2"), Id.createLinkId("L3"), Id.createLinkId("L4")));
+        assertEquals(1, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network));
+        assertEquals("L0", f.route.getRoute().getStartLinkId().toString());
+        assertEquals("L3", f.route.getRoute().getEndLinkId().toString());
+        assertEquals(0, PTMapperTools.pullChildStopFacilitiesTogether(f.schedule, f.network));
         assertTrue(ordered(f.route));
     }
 

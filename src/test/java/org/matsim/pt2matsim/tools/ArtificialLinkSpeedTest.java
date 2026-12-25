@@ -93,6 +93,18 @@ class ArtificialLinkSpeedTest {
         assertEquals(11, c.getFreespeed());
     }
 
+    @Test void returnToDifferentTerminalOnOriginLinkUsesTheWholeLoopForSpeed() {
+        var a = link(1, "bus");
+        var back = network.getFactory().createLink(Id.createLinkId("back"), a.getToNode(), a.getFromNode());
+        back.setLength(100);
+        back.setFreespeed(1);
+        back.setAllowedModes(Set.of("artificial"));
+        network.addLink(back);
+        route("circle", List.of(a, back, a), call("origin", a, 0, 0), call("terminal", a, 20, 0));
+        ScheduleTools.setFreeSpeedBasedOnSchedule(network, schedule, Set.of("artificial"));
+        assertEquals(11, back.getFreespeed());
+    }
+
     @Test void mapperConfigRoundTrips(@TempDir Path temp) {
         var config = PublicTransitMappingConfigGroup.createDefaultConfig();
         assertTrue(config.getArtificialLinkFallbackSpeeds().isEmpty());

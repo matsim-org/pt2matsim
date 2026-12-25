@@ -70,6 +70,43 @@ class MappedTransitRouteRepairTest {
         assertEquals(List.of("a", "b", "c"), route.getStops().stream().map(s -> s.getStopFacility().getLinkId().toString()).toList());
     }
 
+    @Test void canChangeTheApproachWhenTheStopHasOnlyOneExit() {
+        Link start = link("start", "0", "1", "bus");
+        Link direct = link("direct", "1", "2", "bus");
+        Link stop = link("stop", "2", "3", "bus");
+        Link end = link("end", "3", "4", "bus");
+        link("d", "1", "5", "bus"); link("e", "5", "2", "bus");
+        NetworkUtils.addDisallowedNextLinks(direct, "bus", List.of(stop.getId(), end.getId()));
+        var route = route("start", "stop", "end");
+        route.setRoute(RouteUtils.createNetworkRoute(List.of(start.getId(), direct.getId(), stop.getId(), end.getId())));
+        var report = new LaneConversionReport();
+        MappedTransitRouteRepair.repairPaths(network, schedule, config.getTravelCostType(), 10, report);
+        assertEquals(List.of("start", "d", "e", "stop", "end"),
+                ScheduleTools.getTransitRouteLinkIds(route).stream().map(Object::toString).toList());
+        assertEquals(1L, report.getCounts().get("restrictionRepairReroutedLegs"));
+        assertNull(report.getCounts().get("restrictionRepairArtificialLegs"));
+        assertEquals(List.of(0, 3, 4), ScheduleTools.stopLinkPositions(route, ScheduleTools.getTransitRouteLinkIds(route)));
+        var repeated = new LaneConversionReport();
+        MappedTransitRouteRepair.repairPaths(network, schedule, config.getTravelCostType(), 10, repeated);
+        assertTrue(repeated.getEntries().isEmpty());
+    }
+
+    @Test void rechecksTheCompleteRouteAfterEachDetour() {
+        Link a = link("a", "0", "1", "bus"), b = link("b", "1", "2", "bus"), c = link("c", "2", "3", "bus");
+        link("d", "1", "4", "bus");
+        Link e = link("e", "4", "1", "bus");
+        link("f", "2", "5", "bus"); link("g", "5", "2", "bus");
+        NetworkUtils.addDisallowedNextLinks(a, "bus", List.of(b.getId()));
+        NetworkUtils.addDisallowedNextLinks(e, "bus", List.of(b.getId(), c.getId()));
+        var route = route("a", "b", "c");
+        var report = new LaneConversionReport();
+        MappedTransitRouteRepair.repairPaths(network, schedule, config.getTravelCostType(), 10, report);
+        assertEquals(List.of("a", "d", "e", "b", "f", "g", "c"),
+                ScheduleTools.getTransitRouteLinkIds(route).stream().map(Object::toString).toList());
+        assertEquals(2L, report.getCounts().get("restrictionRepairReroutedLegs"));
+        assertEquals(1L, report.getCounts().get("restrictionRepairedTransitRoutes"));
+    }
+
     @Test void reportsArtificialFallbackWhenNoLegalPathExists() {
         Link a = link("a", "0", "1", "bus"); Link b = link("b", "1", "2", "bus");
         NetworkUtils.addDisallowedNextLinks(a, "bus", List.of(b.getId()));

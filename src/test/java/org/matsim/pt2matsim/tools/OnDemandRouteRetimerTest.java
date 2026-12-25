@@ -121,6 +121,32 @@ class OnDemandRouteRetimerTest {
         assertEquals(25, line.getRoutes().get(route.getId()).getStops().getLast().getArrivalOffset().seconds());
     }
 
+    @Test void distinctStopsCannotShareOneTraversalEvenWithIdenticalTimes() {
+        var a = link("a", 1, 2, 100, 10);
+        var b = link("b", 2, 3, 100, 10);
+        var c = link("c", 3, 4, 100, 10);
+        var second = call("B2", c, 10, 10);
+        second.getStopFacility().setLinkId(b.getId());
+        var route = route("collapsed", List.of(a, b, c), call("A", a, 0, 0), call("B", b, 10, 10),
+                second, call("C", c, 20, 0));
+        OnDemandRouteRetimer.markOnDemand(route);
+        var ex = assertThrows(IllegalArgumentException.class, () -> OnDemandRouteRetimer.retime(schedule, network));
+        assertTrue(ex.getMessage().contains("B2"));
+        assertSame(route, line.getRoutes().get(route.getId()));
+    }
+
+    @Test void separateVisitsWithDifferentIdsUseTheReturnTraversal() {
+        var a = link("a", 1, 2, 100, 10);
+        var b = link("b", 2, 3, 100, 10);
+        var back = link("back", 3, 2, 150, 10);
+        var c = link("c", 3, 4, 100, 10);
+        var route = route("return", List.of(a, b, back, b, c), call("A", a, 0, 0),
+                call("B", b, 10, 10), call("B2", b, 70, 70), call("C", c, 80, 0));
+        OnDemandRouteRetimer.markOnDemand(route);
+        OnDemandRouteRetimer.retime(schedule, network);
+        assertEquals(35, line.getRoutes().get(route.getId()).getStops().get(2).getArrivalOffset().seconds());
+    }
+
     @Test void rejectsMissingAndImpassableLinksWithRouteContext() {
         var a = link("a", 1, 2, 10, 10);
         var b = link("b", 2, 3, 10, 0);
