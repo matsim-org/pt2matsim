@@ -21,6 +21,9 @@ import org.matsim.pt.transitSchedule.api.TransitSchedule;
 import org.matsim.pt.utils.TransitScheduleValidator;
 import org.matsim.pt2matsim.config.PublicTransitMappingConfigGroup;
 import org.matsim.pt2matsim.config.PublicTransitMappingStrings;
+import org.matsim.pt2matsim.config.PublicTransitMappingConfigGroup.TravelCostType;
+import org.matsim.pt2matsim.lanes.MappedTransitRouteRepair;
+import org.matsim.pt2matsim.osm.LaneConversionReport;
 import org.matsim.pt2matsim.mapping.linkCandidateCreation.LinkCandidateCreator;
 import org.matsim.pt2matsim.mapping.linkCandidateCreation.LinkCandidateCreatorStandard;
 import org.matsim.pt2matsim.mapping.stopMatching.LinkGeometryIndex;
@@ -125,7 +128,8 @@ public class PTMapper {
 				config.getNumOfThreads(), config.getMaxTravelCostFactor(),
 				config.getScheduleFreespeedModes(), config.getModesToKeepOnCleanUp(),
 				config.getRemoveNotUsedStopFacilities(), config.getChunkSize(),
-				config.getBoundedSearch(), config.getArtificialLinkFallbackSpeeds(), config.getRetimeOnDemandRoutes());
+				config.getBoundedSearch(), config.getArtificialLinkFallbackSpeeds(), config.getRetimeOnDemandRoutes(),
+				config.getSplitLinksAtStops() ? config.getStopLinkSplittingModes() : Set.of(), config.getTravelCostType());
 		if (geometry != null) geometry.write(config.getOutputNetworkGeometryFile());
 	}
 
@@ -157,13 +161,13 @@ public class PTMapper {
 			boolean removeNotUsedStopFacilities, int chunkSize, boolean boundedSearch)
 			throws InterruptedException, ExecutionException {
 		run(linkCandidates, scheduleRoutersFactory, numThreads, maxTravelCostFactor, scheduleFreespeedModes,
-				modesToKeepOnCleanup, removeNotUsedStopFacilities, chunkSize, boundedSearch, Map.of(), false);
+				modesToKeepOnCleanup, removeNotUsedStopFacilities, chunkSize, boundedSearch, Map.of(), false, Set.of(), TravelCostType.linkLength);
 	}
 
 	private void run(LinkCandidateCreator linkCandidates, ScheduleRoutersFactory scheduleRoutersFactory, int numThreads,
 			double maxTravelCostFactor, Set<String> scheduleFreespeedModes, Set<String> modesToKeepOnCleanup,
 			boolean removeNotUsedStopFacilities, int chunkSize, boolean boundedSearch, Map<String, Double> fallbackSpeeds,
-			boolean retimeOnDemandRoutes)
+			boolean retimeOnDemandRoutes, Set<String> splitModes, TravelCostType costType)
 			throws InterruptedException, ExecutionException {
 		if (schedule == null)
 			throw new RuntimeException("No schedule defined!");
@@ -278,11 +282,25 @@ public class PTMapper {
 		int nPulled = 1;
 		int pullPasses = 0;
 		while (nPulled != 0) {
-			nPulled = PTMapperTools.pullChildStopFacilitiesTogether(this.schedule, this.network);
+			nPulled = PTMapperTools.pullChildStopFacilitiesTogether(this.schedule, this.network, splitModes);
 			pullPasses++;
 		}
 		log.info(String.format("PullChildStopFacilities: %d fixpoint passes", pullPasses));
 		logPhase("PullChildStopFacilities", System.nanoTime() - phase4Start);
+
+		// Independent stop-to-stop searches cannot see restrictions spanning a call.
+		// Validate after the last stop move, while all physical detours still exist.
+		long turnCheckStart = System.nanoTime();
+		LaneConversionReport turns = new LaneConversionReport();
+		MappedTransitRouteRepair.repairPaths(network, schedule, costType, maxTravelCostFactor, turns);
+		log.info("Checked complete routes. Rerouted {} legs, used {} artificial fallback legs.",
+				turns.getCounts().getOrDefault("restrictionRepairReroutedLegs", 0L),
+				turns.getCounts().getOrDefault("restrictionRepairArtificialLegs", 0L));
+		for (var entry : turns.getEntries()) {
+			if (entry.category().equals("restrictionRepairArtificialLegs"))
+				log.warn("Artificial restriction repair from {} on {}", entry.linkId(), entry.detail());
+		}
+		logPhase("CheckRouteTurns", System.nanoTime() - turnCheckStart);
 
 		/* [5] */
 		log.info("==========================================");

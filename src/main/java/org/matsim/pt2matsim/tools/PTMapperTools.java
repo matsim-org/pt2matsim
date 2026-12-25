@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.config.Configurator;
 import org.apache.logging.log4j.LogManager;
+import org.matsim.pt2matsim.lanes.TurnRestrictedPathFinder;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
@@ -109,72 +110,71 @@ public final class PTMapperTools {
 	 * Checks for each child stop facility if the link before or after is closer to the facility
 	 * than its referenced link. If so, the child stop facility is replaced with the one closer
 	 * to the facility coordinates. Only replacements preserving stop order along the network route are accepted.
-	 * Transit routes with loop route profiles (i.e. a stop is accessed
-	 * twice in a stop sequence) are ignored.
+	 * The legacy matching mode skips routes with repeated stops.
 	 *
 	 * @return the number of child stop facilities pulled
 	 */
 	public static int pullChildStopFacilitiesTogether(TransitSchedule schedule, Network network) {
+		return pullChildStopFacilitiesTogether(schedule, network, Set.of());
+	}
+
+	/** For modes split at projected stops, compare the actual service points at link ends. */
+	public static int pullChildStopFacilitiesTogether(TransitSchedule schedule, Network network, Set<String> splitModes) {
 		int nPulled = 0;
 		for(TransitLine line : schedule.getTransitLines().values()) {
 			for(TransitRoute transitRoute : line.getRoutes().values()) {
+				boolean projected = splitModes.contains(transitRoute.getTransportMode());
 				boolean hasStopLoop = ScheduleTools.routeHasStopSequenceLoop(transitRoute);
-				if(transitRoute.getRoute() != null && !hasStopLoop) {
-					TransitRouteStop currentStop;
-					List<TransitRouteStop> routeStops = transitRoute.getStops();
+				if (transitRoute.getRoute() == null || (hasStopLoop && !projected)) continue;
 
-					Iterator<TransitRouteStop> stopsIterator = routeStops.iterator();
-
-					List<Id<Link>> linkIdList = ScheduleTools.getTransitRouteLinkIds(transitRoute);
-					List<Link> linkList = NetworkTools.getLinksFromIds(network, linkIdList);
-
-					currentStop = stopsIterator.next();
-
-					// look for a closer link before the route's start
-					// only use links with closer fromNodes
-					Set<Link> inlinksWithSameMode = NetworkTools.filterLinkSetExactlyByModes(linkList.get(0).getFromNode().getInLinks().values(), linkList.get(0).getAllowedModes());
-					double firstDist = CoordUtils.calcEuclideanDistance(currentStop.getStopFacility().getCoord(), linkList.get(0).getFromNode().getCoord());
-					for(Link l : new HashSet<>(inlinksWithSameMode)) {
-						if(CoordUtils.calcEuclideanDistance(l.getFromNode().getCoord(), currentStop.getStopFacility().getCoord()) > firstDist) {
-							inlinksWithSameMode.remove(l);
-						}
+				List<TransitRouteStop> stops = transitRoute.getStops();
+				List<Id<Link>> path = ScheduleTools.getTransitRouteLinkIds(transitRoute);
+				List<Link> links = NetworkTools.getLinksFromIds(network, path);
+				List<Integer> positions = ScheduleTools.stopLinkPositions(transitRoute, path);
+				Set<Id<TransitStopFacility>> repeated = new HashSet<>();
+				if (hasStopLoop) {
+					// A loop at one stop must not disable correction of unrelated stops.
+					Set<Id<TransitStopFacility>> seen = new HashSet<>();
+					for (TransitRouteStop stop : stops) {
+						Id<TransitStopFacility> id = ScheduleTools.createParentStopFacilityId(stop.getStopFacility());
+						if (!seen.add(id)) repeated.add(id);
 					}
-					Id<Link> closerLinkBefore = useCloserRefLinkForChildStopFacility(schedule, network, transitRoute, currentStop.getStopFacility(), inlinksWithSameMode, linkIdList);
-					if(closerLinkBefore != null) {
-						linkIdList.add(0, closerLinkBefore);
+				}
+
+				if (!hasStopLoop) {
+					TransitStopFacility first = stops.getFirst().getStopFacility();
+					Link start = links.getFirst();
+					Set<Link> incoming = NetworkTools.filterLinkSetExactlyByModes(start.getFromNode().getInLinks().values(), start.getAllowedModes());
+					double firstDist = CoordUtils.calcEuclideanDistance(first.getCoord(), start.getFromNode().getCoord());
+					incoming.removeIf(l -> CoordUtils.calcEuclideanDistance(first.getCoord(), l.getFromNode().getCoord()) > firstDist);
+					Id<Link> before = useCloserRefLinkForChildStopFacility(schedule, network, transitRoute, first, incoming, path, projected);
+					if (before != null) {
+						path.addFirst(before);
 						nPulled++;
 					}
-					currentStop = stopsIterator.next();
+				}
 
-					// optimize referenced links between start and end
-					for(int i = 1; i < linkList.size() - 1; i++) {
-						if(linkList.get(i).getId().equals(currentStop.getStopFacility().getLinkId())) {
-							Set<Link> testSet = new HashSet<>();
-							if(!(linkList.get(i) instanceof ArtificialLinkImpl)) testSet.add(linkList.get(i));
-							if(!(linkList.get(i - 1) instanceof ArtificialLinkImpl)) testSet.add(linkList.get(i - 1));
-							if(!(linkList.get(i + 1) instanceof ArtificialLinkImpl)) testSet.add(linkList.get(i + 1));
+				// Positions refer to the original link list, even if the first stop extended the path.
+				for (int j = 1; j < stops.size() - 1; j++) {
+					TransitStopFacility facility = stops.get(j).getStopFacility();
+					if (hasStopLoop && repeated.contains(ScheduleTools.createParentStopFacilityId(facility))) continue;
+					int i = positions.get(j);
+					if (i == 0 || i == links.size() - 1) continue;
+					List<Link> candidates = new ArrayList<>(2);
+					if (!(links.get(i - 1) instanceof ArtificialLinkImpl)) candidates.add(links.get(i - 1));
+					if (!(links.get(i + 1) instanceof ArtificialLinkImpl)) candidates.add(links.get(i + 1));
+					if (useCloserRefLinkForChildStopFacility(schedule, network, transitRoute, facility, candidates, path, projected) != null) nPulled++;
+				}
 
-							Id<Link> check = useCloserRefLinkForChildStopFacility(schedule, network, transitRoute, currentStop.getStopFacility(), testSet, linkIdList);
-
-							if(check != null) nPulled++;
-
-							if(stopsIterator.hasNext()) {
-								currentStop = stopsIterator.next();
-							}
-						}
-					}
-
-					// look for a closer link after the route's end
-					currentStop = routeStops.get(routeStops.size() - 1);
-					Set<Link> outlinksWithSameMode = NetworkTools.filterLinkSetExactlyByModes(linkList.get(linkList.size() - 1).getToNode().getOutLinks().values(), linkList.get(linkList.size() - 1).getAllowedModes());
-					Id<Link> closerLinkAfter = useCloserRefLinkForChildStopFacility(schedule, network, transitRoute, currentStop.getStopFacility(), outlinksWithSameMode, linkIdList);
-					if(closerLinkAfter != null) {
-						linkIdList.add(closerLinkAfter);
+				if (!hasStopLoop) {
+					Link end = links.getLast();
+					Set<Link> outgoing = NetworkTools.filterLinkSetExactlyByModes(end.getToNode().getOutLinks().values(), end.getAllowedModes());
+					Id<Link> after = useCloserRefLinkForChildStopFacility(schedule, network, transitRoute, stops.getLast().getStopFacility(), outgoing, path, projected);
+					if (after != null) {
+						path.addLast(after);
 						nPulled++;
 					}
-
-					// set the new link list
-					transitRoute.setRoute(RouteUtils.createNetworkRoute(linkIdList));
+					transitRoute.setRoute(RouteUtils.createNetworkRoute(path));
 				}
 			}
 		}
@@ -189,14 +189,14 @@ public final class PTMapperTools {
 	 * @return The id of the new closest link or <tt>null</tt> if the existing ref link
 	 * was used.
 	 */
-	private static Id<Link> useCloserRefLinkForChildStopFacility(TransitSchedule schedule, Network network, TransitRoute transitRoute, TransitStopFacility stopFacility, Collection<? extends Link> comparingLinks, List<Id<Link>> routeLinks) {
-		// check if previous link is closer to stop facility
-		double minDist = CoordTools.distanceStopFacilityToLink(stopFacility, network.getLinks().get(stopFacility.getLinkId()));
+	private static Id<Link> useCloserRefLinkForChildStopFacility(TransitSchedule schedule, Network network, TransitRoute transitRoute, TransitStopFacility stopFacility, Collection<? extends Link> comparingLinks, List<Id<Link>> routeLinks, boolean projected) {
+		Link currentLink = network.getLinks().get(stopFacility.getLinkId());
+		double minDist = stopDistance(stopFacility, currentLink, projected);
 		Link minLink = null;
 
 		for(Link comparingLink : comparingLinks) {
-			double distCompare = CoordTools.distanceStopFacilityToLink(stopFacility, comparingLink);
-			if(distCompare < minDist && preservesStopOrder(transitRoute, routeLinks, stopFacility, comparingLink.getId())) {
+			double distCompare = stopDistance(stopFacility, comparingLink, projected);
+			if (distCompare < minDist && validStopMove(network, transitRoute, routeLinks, stopFacility, comparingLink.getId())) {
 				minDist = distCompare;
 				minLink = comparingLink;
 			}
@@ -222,21 +222,26 @@ public final class PTMapperTools {
 		}
 	}
 
+	// A segment can pass right by a stop while ending hundreds of metres beyond it.
+	// Splitting places the intended boarding point at the downstream node.
+	private static double stopDistance(TransitStopFacility facility, Link link, boolean projected) {
+		return projected ? CoordUtils.calcEuclideanDistance(facility.getCoord(), link.getToNode().getCoord())
+				: CoordTools.distanceStopFacilityToLink(facility, link);
+	}
+
 	/** A closer stop reference must remain reachable in the timetable's stop order. */
-	private static boolean preservesStopOrder(TransitRoute route, List<Id<Link>> routeLinks,
+	private static boolean validStopMove(Network network, TransitRoute route, List<Id<Link>> routeLinks,
 			TransitStopFacility facility, Id<Link> replacement) {
 		TransitRouteStop replacedStop = route.getStop(facility);
 		List<Id<Link>> proposed = new ArrayList<>(routeLinks);
 		// Endpoint moves extend the route; interior moves keep the existing path.
-		if (replacedStop == route.getStops().getFirst()) proposed.addFirst(replacement);
-		else if (replacedStop == route.getStops().getLast()) proposed.add(replacement);
-		int cursor = 0;
-		for (TransitRouteStop stop : route.getStops()) {
-			Id<Link> link = stop == replacedStop ? replacement : stop.getStopFacility().getLinkId();
-			while (cursor < proposed.size() && !proposed.get(cursor).equals(link)) cursor++;
-			if (cursor == proposed.size()) return false;
+		boolean first = replacedStop == route.getStops().getFirst();
+		if (first || replacedStop == route.getStops().getLast()) {
+			if (first) proposed.addFirst(replacement);
+			else proposed.add(replacement);
+			if (!TurnRestrictedPathFinder.allowsExtension(network, proposed, route.getTransportMode(), first)) return false;
 		}
-		return true;
+		return ScheduleTools.acceptsStopLink(route, proposed, replacedStop, replacement);
 	}
 
 	public static void setLogLevels() {
